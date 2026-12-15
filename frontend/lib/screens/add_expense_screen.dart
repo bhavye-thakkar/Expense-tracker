@@ -77,6 +77,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       false;
 
   Future<void> _selectDate(BuildContext context) async {
+    FocusManager.instance.primaryFocus?.unfocus(); // else the keyboard pops back up when the picker closes
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
@@ -89,6 +90,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   }
 
   Future<void> _submitExpense() async {
+    FocusManager.instance.primaryFocus?.unfocus(); // so "Already there?" closing doesn't bring the keyboard back
     if (_formKey.currentState!.validate()) {
       setState(() => _isLoading = true);
 

@@ -238,7 +238,7 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
                 controller: _amountController,
                 decoration: const InputDecoration(
                   labelText: 'Amount',
-                  prefixIcon: Icon(Icons.attach_money),
+                  prefixIcon: Icon(Icons.payments_outlined),
                 ),
                 keyboardType: TextInputType.number,
                 validator: (value) {

@@ -1,6 +1,7 @@
 import 'package:expense_tracker/models/expense.dart';
 import 'package:expense_tracker/services/tags.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide Tags;
+import 'package:shared_preferences/shared_preferences.dart';
 
 Expense _e(String note, {String category = 'Food', List<String> tags = const []}) =>
     Expense(category: category, amount: 20, description: note, paymentMethod: 'UPI', tags: tags);
@@ -27,6 +28,18 @@ void main() {
     expect(hasTag(_e('Xerox', tags: ['CHAI']), chai), isTrue);
     expect(hasTag(_e('chai'), chai), isTrue);
     expect(hasTag(_e('Xerox'), chai), isFalse);
+  });
+
+  test('Tags store: add new, replace same name in place, remove, survive a reload', () async {
+    SharedPreferences.setMockInitialValues({});
+    await Tags.load();
+    await Tags.put(const TagRule('QA', ['qa test'])); // a brand-new tag (this crashed once: RangeError)
+    await Tags.put(const TagRule('Goa trip'));
+    await Tags.put(const TagRule('qa', ['qa', 'test'])); // same name, other case: replaced where it was
+    expect([for (final t in Tags.list.value) '${t.name}:${t.words.join('+')}'], ['qa:qa+test', 'Goa trip:']);
+    await Tags.remove('QA');
+    await Tags.load(); // what was saved, read back
+    expect([for (final t in Tags.list.value) t.name], ['Goa trip']);
   });
 
   test('tags round-trip through JSON (rules on the phone, hand tags on the server)', () {

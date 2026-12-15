@@ -95,7 +95,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 alignment: Alignment.centerLeft,
                 child: Text(money(total), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.8)),
               ),
-              Text('${_expenses.length} ${_expenses.length == 1 ? 'expense' : 'expenses'} · ${_summary.length} members',
+              Text('${_expenses.length} ${_expenses.length == 1 ? 'expense' : 'expenses'} · ${_summary.length} ${_summary.length == 1 ? 'member' : 'members'}',
                   style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
             ]),
           ),
@@ -286,7 +286,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     );
   }
 
-  static const _memberColors = [blockIndigo, blockLime, blockSalmon, blockPeriwinkle, blockForest, blockAmber];
+  static const _memberColors = [blockLime, blockSalmon, blockPeriwinkle, blockForest, blockAmber, blockLavender];
 
   String _getUserName(int userId) {
     return _userNames[userId] ?? 'User $userId';

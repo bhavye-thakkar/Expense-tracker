@@ -44,7 +44,7 @@ class Tags {
   /// Adds [t], or replaces the tag with the same name (any case) in place.
   static Future<void> put(TagRule t) {
     final i = list.value.indexWhere((x) => x.name.toLowerCase() == t.name.toLowerCase());
-    return _save(i < 0 ? [...list.value, t] : [...list.value]..[i] = t);
+    return _save(i < 0 ? [...list.value, t] : ([...list.value]..[i] = t));
   }
 
   static Future<void> remove(String name) =>
@@ -65,6 +65,7 @@ List<String> tagsOf(Expense e, [List<TagRule>? rules]) {
 
 /// "New tag" (or edit [tag]'s words): a name, and words that add it on their own. Saves and returns it, or null.
 Future<TagRule?> editTag(BuildContext context, {TagRule? tag}) async {
+  FocusManager.instance.primaryFocus?.unfocus(); // or the keyboard pops back up for the field under the dialog
   final name = TextEditingController(text: tag?.name), words = TextEditingController(text: tag?.words.join(', '));
   final saved = await showDialog<TagRule>(
     context: context,
@@ -83,10 +84,11 @@ Future<TagRule?> editTag(BuildContext context, {TagRule? tag}) async {
           controller: words,
           autofocus: tag != null,
           decoration: const InputDecoration(
-            labelText: 'Add it on its own when the note has',
+            labelText: 'Auto-tag words',
             hintText: 'chai, tea, pan parlour',
-            helperText: 'Comma separated. Leave empty to only tag by hand.',
-            helperMaxLines: 2,
+            helperText: 'Expenses whose note has one of these get the tag on their own. '
+                'Comma separated; leave empty to tag by hand only.',
+            helperMaxLines: 3,
           ),
         ),
       ]),
