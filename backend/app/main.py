@@ -5,12 +5,38 @@ from typing import List
 from jose import JWTError, jwt
 from . import crud, gemini, schemas
 from .database import get_db
+import logging
 import os
+import threading
+import time
+import urllib.request
 from dotenv import load_dotenv
 
 load_dotenv()
+log = logging.getLogger(__name__)
 
 app = FastAPI(title="Expense Tracker API")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+def _keep_awake(base_url: str, every: float = 48):
+    """Render's free tier sleeps after 15 idle minutes; a request to our own public URL counts as traffic."""
+    while True:
+        time.sleep(every)
+        try:
+            urllib.request.urlopen(f"{base_url}/health", timeout=20).read()
+        except Exception as e:  # a missed ping is harmless; the next one is 48s away
+            log.warning("keep-awake ping failed: %s", e)
+
+
+# ponytail: one daemon thread per worker process; with several workers each pings, which is fine.
+_public_url = os.getenv("RENDER_EXTERNAL_URL")  # Render sets this on web services; unset locally and in tests
+if _public_url:
+    threading.Thread(target=_keep_awake, args=(_public_url.rstrip("/"),), daemon=True).start()
 
 
 # Add this new root route
