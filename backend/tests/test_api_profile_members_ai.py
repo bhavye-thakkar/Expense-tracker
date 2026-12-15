@@ -62,7 +62,8 @@ def test_get_me():
     r = client.get("/users/me", headers=headers)
     assert r.status_code == 200
     body = r.json()
-    assert body == {"id": body["id"], "email": email, "full_name": "Asha Rao"}
+    assert body == {"id": body["id"], "email": email, "full_name": "Asha Rao", "code": body["code"]}
+    assert len(body["code"]) == 6 and body["code"].isdigit()
 
 
 def test_me_requires_auth():
@@ -368,3 +369,43 @@ def test_categorize_item_guess_failure_is_harmless(monkeypatch, generate):
 ])
 def test_rule_category_local_shops(text, expected):
     assert gemini.rule_category(text)[0] == expected
+
+
+# ---------- Spendscape numbers (add members by number) ----------
+
+def test_every_user_has_a_stable_six_digit_number():
+    a, _ = new_user("A")
+    code = client.get("/users/me", headers=a).json()["code"]
+    assert len(code) == 6 and code.isdigit()
+    assert client.get("/users/me", headers=a).json()["code"] == code  # same number every time
+
+
+def test_user_from_before_numbers_gets_one_on_me():
+    from app.database import db
+    a, a_email = new_user("Old")
+    db.users.update_one({"email": a_email}, {"$unset": {"code": ""}})  # as if made before numbers existed
+    code = client.get("/users/me", headers=a).json()["code"]
+    assert len(code) == 6 and db.users.find_one({"email": a_email})["code"] == code
+
+
+def test_add_member_by_number():
+    a, _ = new_user("A")
+    b, b_email = new_user("B")
+    gid = new_group(a)
+    code = client.get("/users/me", headers=b).json()["code"]
+    r = client.post(f"/groups/{gid}/members", json={"code": code}, headers=a)
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == b_email
+    assert client.post(f"/groups/{gid}/members", json={"code": code}, headers=a).status_code == 400  # already in
+
+
+@pytest.mark.parametrize("body,status", [
+    ({}, 422),                      # neither number nor email
+    ({"code": "12345"}, 422),       # not 6 digits
+    ({"code": "12ab56"}, 422),
+    ({"code": "000000"}, 404),      # nobody has it (numbers start at 100000)
+])
+def test_add_member_by_number_errors(body, status):
+    a, _ = new_user("A")
+    gid = new_group(a)
+    assert client.post(f"/groups/{gid}/members", json=body, headers=a).status_code == status

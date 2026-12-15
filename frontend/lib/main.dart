@@ -10,6 +10,12 @@ export 'theme.dart' show buildTheme;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Off unless built with --dart-define=FRAME_LOG=true: logs every frame as "build/raster" in 0.1 ms,
+  // read with `adb logcat -s flutter` while a script drives the phone.
+  if (const bool.fromEnvironment('FRAME_LOG')) {
+    WidgetsBinding.instance.addTimingsCallback((timings) => debugPrint('frames: ${timings.map((t) => ''
+        '${t.buildDuration.inMicroseconds ~/ 100}/${t.rasterDuration.inMicroseconds ~/ 100}').join(' ')}'));
+  }
   await Prefs.load();
   await RegularPayments.load();
   await ApiService().init();

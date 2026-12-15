@@ -8,6 +8,9 @@ class Prefs {
   static final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
   static final currency = ValueNotifier<String>('₹');
   static Set<String> _importedSms = {};
+
+  /// SMS payments from this day on are imported; null until the user picks a day.
+  static DateTime? smsSince;
   static late SharedPreferences _p;
 
   static const currencies = ['₹', '\$', '€', '£'];
@@ -17,6 +20,7 @@ class Prefs {
     themeMode.value = ThemeMode.values[_p.getInt('theme_mode') ?? 0];
     currency.value = _p.getString('currency') ?? '₹';
     _importedSms = (_p.getStringList('imported_sms') ?? []).toSet();
+    smsSince = DateTime.tryParse(_p.getString('sms_since') ?? '');
   }
 
   static Future<void> setThemeMode(ThemeMode m) async {
@@ -27,6 +31,11 @@ class Prefs {
   static Future<void> setCurrency(String c) async {
     currency.value = c;
     await _p.setString('currency', c);
+  }
+
+  static Future<void> setSmsSince(DateTime d) async {
+    smsSince = DateTime(d.year, d.month, d.day);
+    await _p.setString('sms_since', smsSince!.toIso8601String());
   }
 
   static bool isImported(String smsId) => _importedSms.contains(smsId);

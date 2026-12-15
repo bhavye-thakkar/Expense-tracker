@@ -23,6 +23,8 @@ db = client[DB_NAME]
 
 db.users.create_index("email", unique=True)
 db.users.create_index("id", unique=True)
+# 6-digit "Spendscape number" people share to be added to groups; users from before it have none yet
+db.users.create_index("code", unique=True, sparse=True)
 db.expenses.create_index([("user_id", ASCENDING), ("id", ASCENDING)])
 db.groups.create_index("id", unique=True)
 db.group_members.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)], unique=True)

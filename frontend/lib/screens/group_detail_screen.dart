@@ -40,25 +40,29 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   Future<void> _addMember() async {
     final c = TextEditingController();
-    final email = await showDialog<String>(
+    final who = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add a member'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(labelText: 'Their Spendscape email', prefixIcon: Icon(Icons.alternate_email)),
-        ),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            controller: c,
+            autofocus: true,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Their Spendscape number or email', prefixIcon: Icon(Icons.tag_rounded)),
+          ),
+          const SizedBox(height: 8),
+          const Text('Their 6-digit number is on their Profile.', style: TextStyle(fontSize: 13)),
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Add')),
         ],
       ),
     );
-    if (email == null || email.isEmpty) return;
+    if (who == null || who.isEmpty) return;
     try {
-      final m = await _apiService.addGroupMember(widget.group.id, email);
+      final m = await _apiService.addGroupMember(widget.group.id, who);
       await _loadGroupMembers();
       await _loadSummary();
       if (mounted) {
@@ -70,6 +74,84 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             .showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
       }
     }
+  }
+
+  /// The group's total (everyone's expenses added up) and your share of it.
+  Widget _totalCard() {
+    if (_summary.isEmpty) return const SizedBox.shrink();
+    final total = _summary.fold(0.0, (s, m) => s + (m['paid'] as num).toDouble());
+    final me = _summary.where((m) => m['id'] == _apiService.me?['id']).firstOrNull;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      child: Block(
+        color: blockIndigo,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Group total', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(money(total), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.8)),
+              ),
+              Text('${_expenses.length} ${_expenses.length == 1 ? 'expense' : 'expenses'} · ${_summary.length} members',
+                  style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
+            ]),
+          ),
+          if (me != null)
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('Your share', style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
+              Text(money((me['share'] as num).toDouble(), decimals: 0),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            ]),
+        ]),
+      ),
+    );
+  }
+
+  /// One member's expenses in this group: what they paid, and their share of everything.
+  void _showMember(Map<String, dynamic> m) {
+    final id = m['id'] as int, name = (m['full_name'] as String?) ?? 'Member';
+    final paid = _expenses.where((e) => e.paidBy == id).toList();
+    final cs = Theme.of(context).colorScheme;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .6,
+        maxChildSize: .9,
+        builder: (ctx, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
+          Text(name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.4)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: LabelValue('Spent', money((m['paid'] as num).toDouble()), icon: Icons.payments_outlined)),
+            Expanded(child: LabelValue('Their share', money((m['share'] as num).toDouble()), icon: Icons.pie_chart_outline)),
+          ]),
+          const SizedBox(height: 16),
+          const Divider(),
+          Text(paid.isEmpty ? 'No expenses paid yet' : 'Paid ${paid.length} ${paid.length == 1 ? 'expense' : 'expenses'}',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          for (final e in paid)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(children: [
+                Icon(iconFor(e.category), size: 20, color: cs.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(e.description.isNotEmpty ? e.description : e.category,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(DateFormat('d MMM').format(e.date), style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+                Text(money(e.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]),
+            ),
+        ]),
+      ),
+    );
   }
 
   Widget _membersStrip() {
@@ -91,6 +173,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             width: 156,
             child: Block(
               color: color,
+              onTap: () => _showMember(m),
               padding: const EdgeInsets.all(14),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
@@ -107,7 +190,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 ),
               ]),
               const Spacer(),
-              Text('Paid ${money(paid, decimals: 0)}', style: TextStyle(color: ink.withOpacity(.75), fontSize: 13)),
+              Text('Spent ${money(paid, decimals: 0)}', style: TextStyle(color: ink.withOpacity(.75), fontSize: 13)),
               const SizedBox(height: 2),
               Text(
                 settled ? 'Settled' : (bal > 0 ? 'Gets ${money(bal, decimals: 0)}' : 'Owes ${money(-bal, decimals: 0)}'),
@@ -339,6 +422,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
         ],
       ),
       body: Column(children: [
+        _totalCard(),
         _membersStrip(),
         Expanded(
           child: _isLoading ? const Center(child: CircularProgressIndicator()) : _buildExpenseList(),

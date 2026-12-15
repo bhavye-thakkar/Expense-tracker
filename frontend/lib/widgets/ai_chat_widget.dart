@@ -132,7 +132,7 @@ class _AIChatWidgetState extends State<AIChatWidget> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .8),
         decoration: BoxDecoration(
           color: me ? cs.onSurface : cs.surfaceContainerHighest,
           borderRadius: BorderRadius.only(

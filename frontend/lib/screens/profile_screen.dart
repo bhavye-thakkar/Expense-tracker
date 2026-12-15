@@ -97,6 +97,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (ok == true) await RegularPayments.remove(r.id);
   }
 
+  /// "482915" -> "482 915", easier to read out.
+  static String _spaced(String code) => code.length == 6 ? '${code.substring(0, 3)} ${code.substring(3)}' : code;
+
   Future<void> _logout() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -152,7 +155,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-            padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.of(context).padding.bottom),
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.paddingOf(context).bottom),
             children: [
               const PageTitle('Your profile', under: 'Synced to your Spendscape account'),
               const SizedBox(height: 20),
@@ -198,6 +201,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ]),
               ),
               gap,
+              if (_api.me?['code'] != null) ...[
+                Block(
+                  color: blockAmber,
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: _api.me!['code']));
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(const SnackBar(content: Text('Copied. Share it so friends can add you to a group')));
+                  },
+                  child: Row(children: [
+                    const IconRing(Icons.tag_rounded),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        title('Your Spendscape number'),
+                        const SizedBox(height: 2),
+                        const Text('Friends add you to groups with it. Tap to copy', style: TextStyle(fontSize: 13)),
+                      ]),
+                    ),
+                    Text(_spaced(_api.me!['code']),
+                        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 1,
+                            fontFeatures: [FontFeature.tabularFigures()])),
+                  ]),
+                ),
+                gap,
+              ],
               pair(
                 Block(
                   color: blockLime,

@@ -3,6 +3,7 @@
 Collections: users, expenses, groups, group_members, group_expenses (splits embedded), counters.
 """
 import re
+import secrets
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -58,6 +59,26 @@ def get_user_by_email(db, email: str):
     return _doc(db.users.find_one({"email": email}, NO_ID))
 
 
+def get_user_by_code(db, code: str):
+    return _doc(db.users.find_one({"code": code}, NO_ID))
+
+
+def _new_code(db) -> str:
+    # ponytail: random, not the sequential id, so numbers can't be guessed by counting; 900k codes, retry on a clash.
+    while True:
+        code = str(100000 + secrets.randbelow(900000))
+        if not db.users.find_one({"code": code}):
+            return code
+
+
+def ensure_code(db, user):
+    """Gives a user from before Spendscape numbers existed their number; returns the user."""
+    if not user.get("code"):
+        user["code"] = _new_code(db)
+        db.users.update_one({"id": user["id"]}, {"$set": {"code": user["code"]}})
+    return user
+
+
 def create_user(db, user: schemas.UserCreate):
     if not user.password.strip():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password cannot be empty")
@@ -67,6 +88,7 @@ def create_user(db, user: schemas.UserCreate):
         "email": user.email,
         "hashed_password": pwd_context.hash(user.password),
         "full_name": user.full_name,
+        "code": _new_code(db),
     })
     doc["expenses"] = []  # schemas.User lists them; a new user has none
     return doc
@@ -173,11 +195,12 @@ def _group_for_member(db, group_id: int, user_id: int):
     return group
 
 
-def add_group_member(db, group_id: int, email: str, current_user_id: int):
+def add_group_member(db, group_id: int, current_user_id: int, email: str = None, code: str = None):
+    """Adds someone by their Spendscape number (code) or email."""
     group = _group_for_member(db, group_id, current_user_id)
-    user = get_user_by_email(db, email)
+    user = get_user_by_code(db, code) if code else get_user_by_email(db, email)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=404, detail="No one has that Spendscape number" if code else "User not found")
     if _is_member(db, group.id, user.id):
         raise HTTPException(status_code=400, detail="Already a member")
     _add_member(db, group.id, user.id)

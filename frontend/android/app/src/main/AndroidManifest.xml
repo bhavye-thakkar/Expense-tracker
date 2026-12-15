@@ -34,6 +34,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Skia instead of Impeller. Measured on the Infinix X671 (Mali GPU, 60 Hz), same scroll/tab run:
+             Impeller dropped 5.7-6.1% of frames (raster p90 ~16 ms), Skia 0.4-0.7% (p90 6-9 ms).
+             Re-check on new Flutter versions with a FRAME_LOG=true build (see main.dart). -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -114,7 +114,7 @@ const _ease = Cubic(.2, .9, .25, 1);
 final _int = NumberFormat.decimalPattern('en_US');
 String bentoMoney(double v) => money(v);
 
-bool _reduce(BuildContext c) => MediaQuery.maybeOf(c)?.disableAnimations ?? false;
+bool _reduce(BuildContext c) => MediaQuery.maybeDisableAnimationsOf(c) ?? false;
 
 TextStyle _num(double size, Color color) => TextStyle(
       fontSize: size,

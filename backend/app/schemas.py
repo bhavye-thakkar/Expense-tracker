@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field, constr, confloat
+from pydantic import BaseModel, EmailStr, Field, constr, confloat, model_validator
 from datetime import datetime
 from typing import Literal, Optional
 
@@ -124,7 +124,7 @@ class GroupMember(GroupMemberBase):
 
 
 class UserProfile(GroupMemberBase):
-    pass
+    code: Optional[str] = None  # 6-digit Spendscape number, shared to be added to groups
 
 
 class UserUpdate(BaseModel):
@@ -132,7 +132,15 @@ class UserUpdate(BaseModel):
 
 
 class MemberAdd(BaseModel):
-    email: constr(strip_whitespace=True, min_length=1)
+    """Who to add: their Spendscape number (code) or their email."""
+    email: Optional[constr(strip_whitespace=True, min_length=1)] = None
+    code: Optional[constr(strip_whitespace=True, pattern=r"^\d{6}$")] = None
+
+    @model_validator(mode="after")
+    def one_of(self):
+        if not self.email and not self.code:
+            raise ValueError("Give their Spendscape number or email")
+        return self
 
 
 class MemberSummary(GroupMemberBase):

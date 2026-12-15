@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
 import '../services/regular_payments.dart';
@@ -9,13 +10,23 @@ import '../utils/constants.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 
-/// Only payments from the last 15 days are picked up.
-const smsLookback = Duration(days: 15);
+/// "3 Dec 2026": the day SMS payments are imported from (see [Prefs.smsSince]).
+String smsSinceLabel() => Prefs.smsSince == null ? '' : DateFormat('d MMM yyyy').format(Prefs.smsSince!);
 
-/// Debit transactions found in SMS that haven't been added yet.
+/// True when SMS access is allowed but no start date was picked yet, so nothing is imported.
+Future<bool> smsNeedsDate() async {
+  try {
+    return Prefs.smsSince == null && await SmsService.hasPermission();
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Debit transactions found in SMS since the picked date that haven't been added yet.
 Future<List<ParsedTransaction>> _pendingTransactions() async {
-  if (!await SmsService.hasPermission()) return [];
-  final sms = await SmsService.readInbox(since: DateTime.now().subtract(smsLookback));
+  final since = Prefs.smsSince;
+  if (since == null || !await SmsService.hasPermission()) return [];
+  final sms = await SmsService.readInbox(since: since);
   final seen = <String>{};
   final out = <ParsedTransaction>[];
   for (final m in sms) {
@@ -42,7 +53,7 @@ typedef SmsAdded = ({ParsedTransaction t, String category, String? item});
 
 bool _autoRunning = false;
 
-/// Adds new bank / UPI debits from the last 15 days as expenses, no review step: category and "what you
+/// Adds new bank / UPI debits since the picked date as expenses, no review step: category and "what you
 /// probably bought" come from Gemini (keyword rules if it's down). Each SMS is added at most once.
 /// Returns what was added; [] without SMS access or if a run is already going.
 Future<List<SmsAdded>> autoImportSms() async {
@@ -100,7 +111,7 @@ class SmsImportScreen extends StatefulWidget {
   State<SmsImportScreen> createState() => _SmsImportScreenState();
 }
 
-enum _Stage { checking, needPermission, working, done }
+enum _Stage { checking, needPermission, pickDate, working, done }
 
 class _SmsImportScreenState extends State<SmsImportScreen> {
   _Stage _stage = _Stage.checking;
@@ -117,13 +128,35 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
       if (mounted) setState(() => _stage = _Stage.needPermission);
       return;
     }
+    if (Prefs.smsSince == null) {
+      if (mounted) setState(() => _stage = _Stage.pickDate);
+    } else {
+      await _run();
+    }
+  }
+
+  Future<void> _syncFrom(DateTime d) async {
+    HapticFeedback.selectionClick();
+    await Prefs.setSmsSince(d);
     await _run();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      initialDate: Prefs.smsSince ?? now.subtract(const Duration(days: 15)),
+      firstDate: now.subtract(const Duration(days: 365)),
+      lastDate: now,
+      helpText: 'Sync SMS payments from',
+    );
+    if (d != null) await _syncFrom(d);
   }
 
   Future<void> _askPermission() async {
     HapticFeedback.selectionClick();
     if (await SmsService.requestPermission()) {
-      await _run();
+      await _start();
     } else if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No worries, you can allow SMS access anytime from here.')),
@@ -160,9 +193,11 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
         return const Center(key: ValueKey('c'), child: CircularProgressIndicator());
       case _Stage.needPermission:
         return _permission(cs);
+      case _Stage.pickDate:
+        return _dateChoice();
       case _Stage.working:
         return _busy(blockLime, Icons.auto_awesome_outlined, 'Adding your payments',
-            'Bank and UPI payments from the last ${smsLookback.inDays} days, sorted by Gemini');
+            'Bank and UPI payments since ${smsSinceLabel()}, sorted by Gemini');
       case _Stage.done:
         return _added.isEmpty ? _allCaughtUp(cs) : _addedList(cs);
     }
@@ -170,7 +205,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
 
   Widget _permission(ColorScheme cs) => ListView(key: const ValueKey('p'), padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
         PageTitle('Read your bank SMS?',
-            under: 'Spendscape adds your debit, card and UPI payments from the last ${smsLookback.inDays} days '
+            under: 'Spendscape adds your debit, card and UPI payments from a date you pick '
                 'as expenses automatically, and keeps adding new ones each time you open the app.'),
         const SizedBox(height: 20),
         _point(blockForest, Icons.lock_outline_rounded, 'Messages are read on this phone only.'),
@@ -181,6 +216,52 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
         const SizedBox(height: 24),
         ElevatedButton(onPressed: _askPermission, child: const Text('Allow SMS access')),
       ]);
+
+  /// "From which date?": quick picks, or any day up to a year back.
+  Widget _dateChoice() {
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
+    final quick = [
+      ('Last 7 days', today.subtract(const Duration(days: 7)), blockLime),
+      ('Last 15 days', today.subtract(const Duration(days: 15)), blockPeriwinkle),
+      ('This month', DateTime(now.year, now.month, 1), blockSalmon),
+      ('Last 30 days', today.subtract(const Duration(days: 30)), blockLavender),
+    ];
+    return ListView(key: const ValueKey('d'), padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
+      const PageTitle('From which date?',
+          under: 'Payments in your SMS from this day on are added as expenses. Older ones are left out.'),
+      const SizedBox(height: 20),
+      for (final (label, day, color) in quick)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Block(
+            color: color,
+            onTap: () => _syncFrom(day),
+            child: Row(children: [
+              const IconRing(Icons.event_outlined),
+              const SizedBox(width: 14),
+              Expanded(child: Text(label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+              Text('from ${DateFormat('d MMM').format(day)}', style: const TextStyle(fontSize: 14)),
+            ]),
+          ),
+        ),
+      const SizedBox(height: 4),
+      OutlinedButton.icon(
+        onPressed: _pickDate,
+        icon: const Icon(Icons.calendar_month_outlined),
+        label: const Text('Pick a date'),
+      ),
+    ]);
+  }
+
+  /// "From 3 Dec 2026 · Change date", under a finished import.
+  Widget _sinceRow() => Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _stage = _Stage.pickDate),
+          icon: const Icon(Icons.event_outlined, size: 18),
+          label: Text('From ${smsSinceLabel()} · Change date'),
+        ),
+      );
 
   Widget _point(Color color, IconData icon, String text) => Block(
         color: color,
@@ -229,8 +310,10 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
               const SizedBox(height: 40),
               const Text('All caught up', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.6)),
               const SizedBox(height: 4),
-              Text('No new bank or UPI payments in your SMS from the last ${smsLookback.inDays} days.',
+              Text('No new bank or UPI payments in your SMS since ${smsSinceLabel()}.',
                   style: const TextStyle(fontSize: 14)),
+              const SizedBox(height: 12),
+              _sinceRow(),
             ]),
           ),
         ),
@@ -241,8 +324,9 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
     final total = _added.fold(0.0, (s, a) => s + a.t.amount);
     return ListView(key: const ValueKey('r'), padding: const EdgeInsets.fromLTRB(20, 8, 20, 16), children: [
       PageTitle('Added ${_added.length} ${_added.length == 1 ? 'expense' : 'expenses'}',
-          under: '${money(total)} from the last ${smsLookback.inDays} days of SMS'),
-      const SizedBox(height: 16),
+          under: '${money(total)} from your SMS since ${smsSinceLabel()}'),
+      _sinceRow(),
+      const SizedBox(height: 8),
       for (final a in _added)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),

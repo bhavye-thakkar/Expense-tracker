@@ -116,8 +116,8 @@ def create_user(user: schemas.UserCreate, db=Depends(get_db)):
 
 
 @app.get("/users/me", response_model=schemas.UserProfile)
-def read_me(current_user=Depends(get_current_user)):
-    return current_user
+def read_me(db=Depends(get_db), current_user=Depends(get_current_user)):
+    return crud.ensure_code(db, current_user)
 
 
 @app.patch("/users/me", response_model=schemas.UserProfile)
@@ -261,7 +261,7 @@ def add_group_member(
     db=Depends(get_db),
     current_user=Depends(get_current_user)
 ):
-    return crud.add_group_member(db, group_id, body.email, current_user.id)
+    return crud.add_group_member(db, group_id, current_user.id, email=body.email, code=body.code)
 
 
 @app.get("/groups/{group_id}/summary", response_model=List[schemas.MemberSummary])

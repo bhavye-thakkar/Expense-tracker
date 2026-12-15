@@ -455,9 +455,13 @@ class ApiService {
   }
 
   // ---- group members ----
-  Future<GroupMember> addGroupMember(int groupId, String email) async {
+  /// Adds someone by their 6-digit Spendscape number, or by email.
+  Future<GroupMember> addGroupMember(int groupId, String numberOrEmail) async {
+    final who = numberOrEmail.replaceAll(' ', '');
     final r = await http.post(Uri.parse('$baseUrl/groups/$groupId/members'),
-        headers: _headers, body: jsonEncode({'email': email}));
+        headers: _headers,
+        body: jsonEncode(RegExp(r'^\d{6}$').hasMatch(who) ? {'code': who} : {'email': numberOrEmail.trim()}));
+    if (r.statusCode == 422) throw Exception('That is not a 6-digit Spendscape number or an email');
     if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not add member'));
     return GroupMember.fromJson(jsonDecode(_text(r)));
   }

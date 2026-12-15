@@ -96,7 +96,7 @@ class _GroupListScreenState extends State<GroupListScreen> {
           onRefresh: _loadGroups,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-            padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.of(context).padding.bottom),
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.paddingOf(context).bottom),
             children: [
               const PageTitle('Groups', under: 'Split costs with friends'),
               const SizedBox(height: 20),

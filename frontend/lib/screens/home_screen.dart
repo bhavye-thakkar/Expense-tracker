@@ -28,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Expense> _expenses = [];
   bool _isLoading = false;
   int _newSms = 0;
+  bool _smsNeedsDate = false; // SMS allowed but no start date picked: the bar asks for one
 
   @override
   void initState() {
@@ -72,7 +73,13 @@ class _HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(regularAddedMessage(regular))));
     }
     final n = await pendingSmsCount();
-    if (mounted) setState(() => _newSms = n);
+    final needsDate = await smsNeedsDate();
+    if (mounted) {
+      setState(() {
+        _newSms = n;
+        _smsNeedsDate = needsDate;
+      });
+    }
   }
 
   Future<void> _loadExpenses() async {
@@ -152,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bottom = MediaQuery.of(context).padding.bottom;
+    final bottom = MediaQuery.paddingOf(context).bottom;
     final now = DateTime.now();
     return Scaffold(
       body: SafeArea(
@@ -188,7 +195,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 16),
                   PageTitle(_firstName.isEmpty ? 'Welcome' : _firstName, over: _greeting),
                   const SizedBox(height: 20),
-                  if (_newSms > 0) ...[_smsBar(cs), const SizedBox(height: 12)],
+                  if (_newSms > 0 || _smsNeedsDate) ...[_smsBar(cs), const SizedBox(height: 12)],
                 ]),
               ),
               if (_isLoading)
@@ -249,10 +256,13 @@ class _HomeScreenState extends State<HomeScreen> {
               const Icon(Icons.sms_outlined, size: 22),
               const SizedBox(width: 12),
               Expanded(
-                child: Text('$_newSms new ${_newSms == 1 ? 'payment' : 'payments'} found in your SMS',
+                child: Text(
+                    _smsNeedsDate
+                        ? 'From which date should we add your SMS payments?'
+                        : '$_newSms new ${_newSms == 1 ? 'payment' : 'payments'} found in your SMS',
                     style: const TextStyle(fontSize: 15)),
               ),
-              const Text('Review', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              Text(_smsNeedsDate ? 'Pick' : 'Review', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             ]),
           ),
         ),
