@@ -3,6 +3,7 @@ import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
 import 'services/regular_payments.dart';
+import 'services/tags.dart';
 import 'theme.dart';
 import 'utils/prefs.dart';
 
@@ -18,6 +19,7 @@ void main() async {
   }
   await Prefs.load();
   await RegularPayments.load();
+  await Tags.load();
   await ApiService().init();
   runApp(const MyApp());
 }

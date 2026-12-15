@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -6,6 +8,7 @@ import '../screens/add_expense_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/api_service.dart';
 import '../services/regular_payments.dart';
+import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart';
@@ -35,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     ApiService.changes.addListener(_loadExpenses);
     Prefs.currency.addListener(_rebuild);
+    Tags.list.addListener(_rebuild);
     // after the first frame: _loadExpenses may navigate to login, which can't happen inside initState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadExpenses();
@@ -47,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     ApiService.changes.removeListener(_loadExpenses);
     Prefs.currency.removeListener(_rebuild);
+    Tags.list.removeListener(_rebuild);
     super.dispose();
   }
 
@@ -129,19 +134,14 @@ class _HomeScreenState extends State<HomeScreen> {
     _checkSms();
   }
 
-  Future<void> _deleteExpense(Expense expense) async {
+  /// Swiped away: hidden at once, deleted on the server only if Undo isn't tapped.
+  void _deleteExpense(Expense expense, int index) {
     HapticFeedback.mediumImpact();
-    try {
-      await _apiService.deleteExpense(expense.id!);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Expense deleted')));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete expense: $e')));
-      }
-      _loadExpenses();
-    }
+    showUndo(context, 'Expense deleted',
+        undo: () {
+          if (mounted) setState(() => _expenses.insert(min(index, _expenses.length), expense));
+        },
+        commit: () => _apiService.deleteExpense(expense.id!));
   }
 
   String get _greeting {
@@ -305,8 +305,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
       ),
       onDismissed: (_) {
+        final index = _expenses.indexOf(expense);
         setState(() => _expenses.remove(expense));
-        if (expense.id != null) _deleteExpense(expense);
+        if (expense.id != null) _deleteExpense(expense, index);
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -327,6 +328,11 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 2),
               Text('${expense.category} · ${friendlyDate(expense.date)} · ${expense.paymentMethod}',
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              if (tagsOf(expense) case final tags when tags.isNotEmpty)
+                Text(tags.map((t) => '#$t').join('  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: cs.primary, fontSize: 13, fontWeight: FontWeight.w600)),
             ]),
           ),
           const SizedBox(width: 12),

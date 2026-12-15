@@ -61,13 +61,19 @@ class _GroupListScreenState extends State<GroupListScreen> {
     );
   }
 
-  void _navigateToGroupDetail(Group group) {
-    Navigator.push(
+  Future<void> _navigateToGroupDetail(Group group) async {
+    final result = await Navigator.push<String>(
       context,
-      MaterialPageRoute(
-        builder: (context) => GroupDetailScreen(group: group),
-      ),
+      MaterialPageRoute(builder: (context) => GroupDetailScreen(group: group)),
     );
+    if (result != 'deleted' || !mounted) return;
+    final index = _groups.indexOf(group);
+    setState(() => _groups.remove(group));
+    showUndo(context, '"${group.name}" deleted',
+        undo: () {
+          if (mounted) setState(() => _groups.insert(index.clamp(0, _groups.length), group));
+        },
+        commit: () => _apiService.deleteGroup(group.id));
   }
 
   static const _colors = [blockIndigo, blockForest, blockSalmon, blockPeriwinkle, blockAmber, blockLavender, blockLime];
@@ -132,7 +138,8 @@ class _GroupListScreenState extends State<GroupListScreen> {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -.3)),
                             const SizedBox(height: 2),
-                            Text('Created ${DateFormat('d MMM yyyy').format(_groups[i].createdAt)}',
+                            Text('${_groups[i].splits ? 'Split bills' : 'Just track'} · '
+                                'created ${DateFormat('d MMM yyyy').format(_groups[i].createdAt)}',
                                 style: TextStyle(fontSize: 13, color: inkOn(_colors[i % _colors.length]).withOpacity(.75))),
                           ]),
                         ),

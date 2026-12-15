@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
 import '../services/regular_payments.dart';
+import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import 'app_shell.dart';
@@ -80,6 +81,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
+  }
+
+  /// One tag: its total and expenses, with Edit (its words) and Delete (with Undo).
+  void _showTag(TagRule tag) {
+    final items = _expenses.where((e) => hasTag(e, tag)).toList()..sort((a, b) => b.date.compareTo(a.date));
+    final cs = Theme.of(context).colorScheme;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .6,
+        maxChildSize: .9,
+        builder: (ctx, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
+          Text('#${tag.name}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.4)),
+          const SizedBox(height: 4),
+          Text('${items.length} ${items.length == 1 ? 'expense' : 'expenses'} · ${money(items.fold(0.0, (s, e) => s + e.amount))}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          Text(tag.words.isEmpty ? 'Tagged by hand only' : 'Added on its own for: ${tag.words.join(', ')}',
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          const SizedBox(height: 8),
+          Row(children: [
+            TextButton.icon(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await editTag(context, tag: tag);
+              },
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Edit words'),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Tags.remove(tag.name);
+                showUndo(context, '#${tag.name} deleted', undo: () => Tags.put(tag), commit: () async {});
+              },
+              icon: const Icon(Icons.delete_outline_rounded, size: 18),
+              label: const Text('Delete'),
+            ),
+          ]),
+          const Divider(),
+          for (final e in items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(children: [
+                Icon(iconFor(e.category), size: 20, color: cs.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(e.description.isNotEmpty ? e.description : e.category,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(friendlyDate(e.date), style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+                Text(money(e.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]),
+            ),
+        ]),
+      ),
+    );
   }
 
   Future<void> _stopRegular(RegularPayment r) async {
@@ -241,6 +302,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title('Groups'),
                     const SizedBox(height: 16),
                     LabelValue('Joined', '$_groups', icon: Icons.groups_outlined),
+                  ]),
+                ),
+              ),
+              gap,
+              ValueListenableBuilder<List<TagRule>>(
+                valueListenable: Tags.list,
+                builder: (_, tags, __) => Block(
+                  color: blockPeach,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const IconRing(Icons.sell_outlined),
+                      const SizedBox(width: 12),
+                      Expanded(child: title('Tags')),
+                      IconButton(tooltip: 'New tag', icon: const Icon(Icons.add_rounded), onPressed: () => editTag(context)),
+                    ]),
+                    const SizedBox(height: 4),
+                    if (tags.isEmpty)
+                      const Text('Make your own, like Goa trip or Chai. Expenses with its words join it on their own.',
+                          style: TextStyle(fontSize: 13))
+                    else
+                      for (final t in tags)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _showTag(t),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(children: [
+                              Expanded(
+                                child: Text('#${t.name}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                              ),
+                              Text(() {
+                                final mine = _expenses.where((e) => hasTag(e, t));
+                                return '${mine.length} · ${money(mine.fold(0.0, (s, e) => s + e.amount), decimals: 0)}';
+                              }(), style: const TextStyle(fontSize: 14)),
+                              const Icon(Icons.chevron_right_rounded),
+                            ]),
+                          ),
+                        ),
                   ]),
                 ),
               ),

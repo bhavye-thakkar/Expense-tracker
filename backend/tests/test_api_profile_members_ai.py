@@ -409,3 +409,81 @@ def test_add_member_by_number_errors(body, status):
     a, _ = new_user("A")
     gid = new_group(a)
     assert client.post(f"/groups/{gid}/members", json=body, headers=a).status_code == status
+
+
+# ---------- group type ("split" vs "track") and deleting a group ----------
+
+def _dinner(headers, gid, amount=100):
+    return client.post(f"/groups/{gid}/expenses", headers=headers, json={
+        "date": datetime.now(timezone.utc).isoformat(), "category": "Food",
+        "amount": amount, "description": "Dinner", "split_type": "equal",
+    })
+
+
+def test_group_kind_defaults_to_split():
+    a, _ = new_user("A")
+    r = client.post("/groups/", json={"name": "Old style"}, headers=a)
+    assert r.status_code == 200 and r.json()["kind"] == "split"
+    assert client.post("/groups/", json={"name": "X", "kind": "splitwise"}, headers=a).status_code == 422
+
+
+def test_track_group_adds_up_without_owing():
+    a, a_email = new_user("A")
+    b, b_email = new_user("B")
+    r = client.post("/groups/", json={"name": "Flat", "kind": "track"}, headers=a)
+    assert r.status_code == 200 and r.json()["kind"] == "track"
+    gid = r.json()["id"]
+    assert client.post(f"/groups/{gid}/members", json={"email": b_email}, headers=a).status_code == 200
+    assert _dinner(a, gid, 100).status_code == 200   # asks for an equal split: ignored in a track group
+    assert _dinner(b, gid, 30).status_code == 200
+    rows = {row["email"]: row for row in client.get(f"/groups/{gid}/summary", headers=a).json()}
+    assert (rows[a_email]["paid"], rows[a_email]["share"], rows[a_email]["balance"]) == (100, 100, 0)
+    assert (rows[b_email]["paid"], rows[b_email]["share"], rows[b_email]["balance"]) == (30, 30, 0)
+    assert [g["kind"] for g in client.get("/groups/", headers=b).json() if g["id"] == gid] == ["track"]
+
+
+def test_delete_group_removes_everything():
+    from app.database import db
+    a, _ = new_user("A")
+    b, b_email = new_user("B")
+    gid = new_group(a)
+    assert client.post(f"/groups/{gid}/members", json={"email": b_email}, headers=a).status_code == 200
+    assert _dinner(a, gid).status_code == 200
+
+    assert client.delete(f"/groups/{gid}", headers=b).status_code == 403   # a member, not the maker
+    assert client.delete(f"/groups/{gid}", headers=a).status_code == 200
+    assert gid not in [g["id"] for g in client.get("/groups/", headers=b).json()]
+    assert client.get(f"/groups/{gid}/expenses/", headers=a).status_code == 404
+    assert db.group_members.count_documents({"group_id": gid}) == 0
+    assert db.group_expenses.count_documents({"group_id": gid}) == 0
+
+
+def test_delete_group_errors():
+    a, _ = new_user("A")
+    gid = new_group(a)
+    assert client.delete("/groups/999999", headers=a).status_code == 404
+    assert client.delete(f"/groups/{gid}").status_code == 401
+
+
+# ---------- tags on expenses ----------
+
+def _expense(headers, **extra):
+    return client.post("/expenses/", headers=headers, json={
+        "date": datetime.now(timezone.utc).isoformat(), "category": "Food", "amount": 20,
+        "description": "Chai", "payment_method": "UPI", **extra})
+
+
+def test_expense_tags_saved_cleaned_and_listed():
+    a, _ = new_user("A")
+    r = _expense(a, tags=["Goa", "Goa", " trip "])
+    assert r.status_code == 200, r.text
+    assert r.json()["tags"] == ["Goa", "trip"]  # trimmed, no repeats
+    assert _expense(a).json()["tags"] == []     # none given
+    listed = client.get("/expenses/", headers=a).json()
+    assert sorted(map(tuple, (e["tags"] for e in listed))) == [(), ("Goa", "trip")]
+
+
+@pytest.mark.parametrize("tags", [["x" * 31], [f"t{i}" for i in range(11)], [""], ["  "]])
+def test_expense_tags_rejected(tags):
+    a, _ = new_user("A")
+    assert _expense(a, tags=tags).status_code == 422

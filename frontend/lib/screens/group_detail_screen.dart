@@ -101,8 +101,9 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           ),
           if (me != null)
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('Your share', style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
-              Text(money((me['share'] as num).toDouble(), decimals: 0),
+              Text(widget.group.splits ? 'Your share' : 'You spent',
+                  style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
+              Text(money((me[widget.group.splits ? 'share' : 'paid'] as num).toDouble(), decimals: 0),
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ]),
         ]),
@@ -127,7 +128,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: LabelValue('Spent', money((m['paid'] as num).toDouble()), icon: Icons.payments_outlined)),
-            Expanded(child: LabelValue('Their share', money((m['share'] as num).toDouble()), icon: Icons.pie_chart_outline)),
+            if (widget.group.splits)
+              Expanded(child: LabelValue('Their share', money((m['share'] as num).toDouble()), icon: Icons.pie_chart_outline)),
           ]),
           const SizedBox(height: 16),
           const Divider(),
@@ -190,10 +192,15 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 ),
               ]),
               const Spacer(),
-              Text('Spent ${money(paid, decimals: 0)}', style: TextStyle(color: ink.withOpacity(.75), fontSize: 13)),
+              Text(widget.group.splits ? 'Spent ${money(paid, decimals: 0)}' : 'Spent',
+                  style: TextStyle(color: ink.withOpacity(.75), fontSize: 13)),
               const SizedBox(height: 2),
               Text(
-                settled ? 'Settled' : (bal > 0 ? 'Gets ${money(bal, decimals: 0)}' : 'Owes ${money(-bal, decimals: 0)}'),
+                !widget.group.splits
+                    ? money(paid, decimals: 0)
+                    : settled
+                        ? 'Settled'
+                        : (bal > 0 ? 'Gets ${money(bal, decimals: 0)}' : 'Owes ${money(-bal, decimals: 0)}'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, letterSpacing: -.2),
@@ -236,17 +243,34 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     }
   }
 
-  Future<void> _deleteExpense(int expenseId) async {
-    try {
-      await _apiService.deleteGroupExpense(widget.group.id, expenseId);
-      _loadGroupExpenses();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error deleting expense: $e')),
-        );
-      }
-    }
+  /// Swiped away: hidden at once, deleted for everyone only if Undo isn't tapped.
+  void _deleteExpense(GroupExpense expense, int index) {
+    showUndo(context, 'Expense deleted for everyone',
+        undo: () {
+          if (mounted) setState(() => _expenses.insert(index.clamp(0, _expenses.length), expense));
+        },
+        commit: () async {
+          await _apiService.deleteGroupExpense(widget.group.id, expense.id);
+          if (mounted) _loadSummary();
+        });
+  }
+
+  bool get _isMaker => _apiService.me?['id'] == widget.group.createdBy;
+
+  /// Asks, then goes back to the group list, which hides the group and offers Undo before deleting it.
+  Future<void> _deleteGroup() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${widget.group.name}"?'),
+        content: const Text('The group and all its expenses are deleted for every member.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) Navigator.pop(context, 'deleted');
   }
 
   void _navigateToAddExpense() {
@@ -255,6 +279,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       MaterialPageRoute(
         builder: (context) => AddGroupExpenseScreen(
           groupId: widget.group.id,
+          splits: widget.group.splits,
           onExpenseAdded: _loadGroupExpenses,
         ),
       ),
@@ -342,26 +367,10 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
           ),
           direction: DismissDirection.endToStart,
-          confirmDismiss: (direction) async {
-            return await showDialog(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Delete expense?'),
-                content: const Text('It is removed for everyone in the group.'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    child: const Text('Cancel'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    child: const Text('Delete'),
-                  ),
-                ],
-              ),
-            );
+          onDismissed: (direction) {
+            setState(() => _expenses.removeAt(index));
+            _deleteExpense(expense, index);
           },
-          onDismissed: (direction) => _deleteExpense(expense.id),
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () => _showExpenseDetails(expense),
@@ -391,7 +400,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(money(expense.amount), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                  if (expense.userSplit != null)
+                  if (expense.userSplit != null && widget.group.splits)
                     Text('You ${money(expense.userSplit!)}', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
                 ]),
               ]),
@@ -418,6 +427,12 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             tooltip: 'Refresh',
             onPressed: _loadGroupExpenses,
           ),
+          if (_isMaker)
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded),
+              tooltip: 'Delete group',
+              onPressed: _deleteGroup,
+            ),
           const SizedBox(width: 8),
         ],
       ),

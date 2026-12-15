@@ -14,11 +14,13 @@ extension StringExtension on String {
 class AddGroupExpenseScreen extends StatefulWidget {
   final int groupId;
   final VoidCallback onExpenseAdded;
+  final bool splits; // false in a "just track" group: nothing to split, so no split options
 
   const AddGroupExpenseScreen({
     Key? key,
     required this.groupId,
     required this.onExpenseAdded,
+    this.splits = true,
   }) : super(key: key);
 
   @override
@@ -258,8 +260,10 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
                 ),
                 maxLines: 2,
               ),
-              const SizedBox(height: 16),
-              _buildSplitTypeSelector(),
+              if (widget.splits) ...[
+                const SizedBox(height: 16),
+                _buildSplitTypeSelector(),
+              ],
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: _isLoading ? null : _submitExpense,

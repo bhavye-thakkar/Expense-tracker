@@ -18,6 +18,7 @@ class Expense {
   final String description;
   final String paymentMethod;
   final int? userId;
+  final List<String> tags; // picked by hand; word-matched tags are added when shown (see services/tags.dart)
 
   Expense({
     this.id,
@@ -27,6 +28,7 @@ class Expense {
     required this.description,
     required this.paymentMethod,
     this.userId,
+    this.tags = const [],
   }) : date = date ?? DateTime.now();
 
   factory Expense.fromJson(Map<String, dynamic> json) {
@@ -38,6 +40,7 @@ class Expense {
       description: json['description'] ?? '',
       paymentMethod: json['payment_method'],
       userId: json['user_id'],
+      tags: List<String>.from(json['tags'] ?? const []),
     );
   }
 
@@ -48,6 +51,7 @@ class Expense {
       'amount': amount,
       'description': description,
       'payment_method': paymentMethod,
+      'tags': tags,
     };
   }
 }

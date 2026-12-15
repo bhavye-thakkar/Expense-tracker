@@ -167,7 +167,16 @@ def create_group(
     current_user=Depends(get_current_user),
     db=Depends(get_db)
 ):
-    return crud.create_group(db, group.name, current_user.id)
+    return crud.create_group(db, group.name, current_user.id, group.kind)
+
+
+@app.delete("/groups/{group_id}")
+def delete_group(
+    group_id: int,
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    return crud.delete_group(db, group_id, current_user.id)
 
 
 @app.post("/groups/{group_id}/join")

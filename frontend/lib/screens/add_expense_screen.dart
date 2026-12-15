@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
 import '../services/regular_payments.dart';
+import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import 'login_screen.dart';
@@ -46,6 +47,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   // Cash and UPI are the two big buttons; these are the small ones under them.
   final _otherMethods = ['Debit Card', 'Credit Card', 'Net Banking', 'Other'];
   String _repeat = repeatChoices.first;
+  final _tags = <String>{}; // picked by hand
 
   // Loaded while the form is filled in, for the "already there?" check on save.
   late final Future<List<Expense>> _existing = _apiService.getExpenses().catchError((_) => <Expense>[]);
@@ -126,6 +128,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           amount: amount,
           description: repeats ? '$regularMark$name' : note,
           paymentMethod: _selectedPaymentMethod!,
+          tags: _tags.toList(),
         ));
         if (repeats) {
           // this one counts as the first; the next ones are added when the app opens on their day
@@ -254,6 +257,29 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                       'Stop it any time in Profile.',
                       style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
                 ),
+              const SizedBox(height: 24),
+              const Text('Tags', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+              const SizedBox(height: 12),
+              ValueListenableBuilder<List<TagRule>>(
+                valueListenable: Tags.list,
+                builder: (_, rules, __) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    for (final r in rules)
+                      _pill('#${r.name}', _tags.contains(r.name),
+                          () => setState(() => _tags.contains(r.name) ? _tags.remove(r.name) : _tags.add(r.name))),
+                    _pill('New tag', false, () async {
+                      final t = await editTag(context);
+                      if (t != null) setState(() => _tags.add(t.name));
+                    }, icon: Icons.add_rounded),
+                  ]),
+                  if (rules.any((r) => r.words.isNotEmpty))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text('Tags whose words are in the note are added on their own.',
+                          style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                    ),
+                ]),
+              ),
               const SizedBox(height: 24),
               TextFormField(
                 controller: _descriptionController,

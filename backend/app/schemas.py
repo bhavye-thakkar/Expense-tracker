@@ -13,6 +13,8 @@ class ExpenseSchemaBase(BaseModel):
 
 class ExpenseBase(ExpenseSchemaBase):
     payment_method: constr(min_length=1)
+    # tags picked by hand; the app adds the user's word-matched tags on top when it shows them
+    tags: list[constr(strip_whitespace=True, min_length=1, max_length=30)] = Field(default_factory=list, max_length=10)
 
 
 class ExpenseCreate(ExpenseBase):
@@ -95,6 +97,9 @@ class GroupExpense(GroupExpenseBase):
 
 class GroupBase(BaseModel):
     name: constr(min_length=1)
+    # "split": Splitwise-style, expenses are split and members owe each other.
+    # "track": everyone's spending is just added up; whoever paid carries it, nobody owes.
+    kind: Literal["split", "track"] = "split"  # groups from before this are "split"
 
 
 class GroupCreate(GroupBase):

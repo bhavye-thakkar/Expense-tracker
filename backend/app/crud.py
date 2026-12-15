@@ -125,6 +125,7 @@ def create_expense(db, expense: schemas.ExpenseCreate, user_id: int):
         "amount": expense.amount,
         "description": expense.description,
         "payment_method": expense.payment_method,
+        "tags": list(dict.fromkeys(expense.tags)),  # no repeats, order kept
         "user_id": user_id,
     })
 
@@ -156,8 +157,9 @@ def _add_member(db, group_id: int, user_id: int) -> Doc:
                    {"user_id": user_id, "group_id": group_id, "joined_at": datetime.utcnow()})
 
 
-def create_group(db, name: str, user_id: int):
-    group = _insert(db.groups, "groups", {"name": name, "created_by": user_id, "created_at": datetime.utcnow()})
+def create_group(db, name: str, user_id: int, kind: str = "split"):
+    group = _insert(db.groups, "groups",
+                    {"name": name, "kind": kind, "created_by": user_id, "created_at": datetime.utcnow()})
     _add_member(db, group.id, user_id)
     return group
 
@@ -215,7 +217,9 @@ def create_group_expense(db, group_id: int, expense: schemas.GroupExpenseCreate,
     if not _is_member(db, group.id, paid_by):
         raise HTTPException(status_code=403, detail="Not a member of this group")
 
-    if expense.split_type == "equal":
+    if group.get("kind") == "track":
+        shares = [(paid_by, expense.amount)]  # nothing is split: the payer carries it, so nobody owes
+    elif expense.split_type == "equal":
         members = _member_ids(db, group.id)
         shares = [(uid, expense.amount / len(members)) for uid in members]
     else:
@@ -266,6 +270,17 @@ def delete_group_expense(db, group_id: int, expense_id: int, user_id: int):
         raise HTTPException(status_code=403, detail="Only expense creator or group admin can delete expenses")
     db.group_expenses.delete_one({"id": expense_id})  # its splits are embedded, so they go with it
     return {"message": "Expense deleted successfully"}
+
+
+def delete_group(db, group_id: int, user_id: int):
+    """Deletes a group with its members and expenses. Only the person who made it can."""
+    group = _get_group(db, group_id)
+    if group.created_by != user_id:
+        raise HTTPException(status_code=403, detail="Only the person who made the group can delete it")
+    db.group_expenses.delete_many({"group_id": group.id})
+    db.group_members.delete_many({"group_id": group.id})
+    db.groups.delete_one({"id": group.id})
+    return {"message": "Group deleted"}
 
 
 def get_group_summary(db, group_id: int, user_id: int):

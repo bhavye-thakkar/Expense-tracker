@@ -76,7 +76,6 @@ class ApiService {
       );
 
       print('Signup response status: ${response.statusCode}');
-      print('Signup response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
         return await login(email, password);
@@ -102,7 +101,6 @@ class ApiService {
       );
 
       print('Login response status: ${response.statusCode}');
-      print('Login response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
         final data = json.decode(_text(response));
@@ -162,7 +160,6 @@ class ApiService {
       }
 
       print('Creating expense with data: ${jsonEncode(expense.toJson())}');
-      print('Using headers: $_headers');
       
       final response = await http.post(
         Uri.parse('$baseUrl/expenses/'),
@@ -290,11 +287,12 @@ class ApiService {
   bool get isAuthenticated => _token != null;
 
   // Create a new group
-  Future<Group> createGroup(String name) async {
+  /// [kind]: 'split' (Splitwise-style) or 'track' (just add up what everyone spends).
+  Future<Group> createGroup(String name, {String kind = 'split'}) async {
     final response = await http.post(
       Uri.parse('$baseUrl/groups/'),
       headers: _headers,
-      body: jsonEncode({'name': name}),
+      body: jsonEncode({'name': name, 'kind': kind}),
     );
 
     if (response.statusCode == 200) {
@@ -455,6 +453,12 @@ class ApiService {
   }
 
   // ---- group members ----
+  /// Deletes a group with all its expenses, for everyone. Only its maker can.
+  Future<void> deleteGroup(int groupId) async {
+    final r = await http.delete(Uri.parse('$baseUrl/groups/$groupId'), headers: _headers);
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not delete the group'));
+  }
+
   /// Adds someone by their 6-digit Spendscape number, or by email.
   Future<GroupMember> addGroupMember(int groupId, String numberOrEmail) async {
     final who = numberOrEmail.replaceAll(' ', '');

@@ -368,3 +368,35 @@ class Pills extends StatelessWidget {
     ]);
   }
 }
+
+/// Shows "[message] · Undo" for 5 s. [commit] (the real delete) runs once it's gone without Undo being tapped;
+/// [undo] puts the item back on screen, also when [commit] fails.
+// ponytail: the delete waits for the snackbar, so closing the app within those 5 s keeps the item (the safe side).
+void showUndo(BuildContext context, String message,
+    {required VoidCallback undo, required Future<void> Function() commit}) {
+  final messenger = ScaffoldMessenger.of(context);
+  var undone = false;
+  messenger.hideCurrentSnackBar(); // an earlier Undo window ends here, so its delete goes through
+  messenger
+      .showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            undone = true;
+            undo();
+          },
+        ),
+      ))
+      .closed
+      .then((_) async {
+    if (undone) return;
+    try {
+      await commit();
+    } catch (e) {
+      undo();
+      messenger.showSnackBar(SnackBar(content: Text('Could not delete: ${'$e'.replaceFirst('Exception: ', '')}')));
+    }
+  });
+}
