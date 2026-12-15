@@ -1,0 +1,301 @@
+"""Profile, group members/summary and AI endpoints. The Gemini network call is always mocked."""
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+from app import gemini
+from app.main import app
+
+client = TestClient(app)
+
+
+def new_user(name="Test User"):
+    """Register a fresh user; return (auth headers, email)."""
+    email = f"pma_{uuid.uuid4().hex[:12]}@example.com"
+    r = client.post("/users/", json={"email": email, "password": "pw123456", "full_name": name})
+    assert r.status_code == 200, r.text
+    r = client.post("/token", data={"username": email, "password": "pw123456"})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}, email
+
+
+def new_group(headers):
+    r = client.post("/groups/", json={"name": "Trip"}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+class FakeResp:
+    def __init__(self, data, status_code=200):
+        self.data, self.status_code, self.text = data, status_code, str(data)
+        self.ok = status_code < 400
+
+    def json(self):
+        return self.data
+
+
+@pytest.fixture
+def captured(monkeypatch):
+    """Patch requests.post; set `captured["response"]` to control what it returns."""
+    calls = {"response": FakeResp({})}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        calls.update(url=url, json=json, headers=headers, timeout=timeout)
+        if isinstance(calls["response"], Exception):
+            raise calls["response"]
+        return calls["response"]
+
+    monkeypatch.setattr(gemini.requests, "post", fake_post)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_DECISION_MODEL", raising=False)
+    return calls
+
+
+# ---------- /users/me ----------
+
+def test_get_me():
+    headers, email = new_user("Asha Rao")
+    r = client.get("/users/me", headers=headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body == {"id": body["id"], "email": email, "full_name": "Asha Rao"}
+
+
+def test_me_requires_auth():
+    assert client.get("/users/me").status_code == 401
+    assert client.patch("/users/me", json={"full_name": "X"}).status_code == 401
+
+
+def test_patch_me_updates_name():
+    headers, email = new_user("Old Name")
+    r = client.patch("/users/me", json={"full_name": "  New Name "}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["full_name"] == "New Name"
+    assert r.json()["email"] == email
+    assert client.get("/users/me", headers=headers).json()["full_name"] == "New Name"
+
+
+@pytest.mark.parametrize("body", [{"full_name": ""}, {"full_name": "   "}, {}])
+def test_patch_me_rejects_empty_name(body):
+    headers, _ = new_user()
+    assert client.patch("/users/me", json=body, headers=headers).status_code == 422
+
+
+# ---------- POST /groups/{id}/members ----------
+
+def test_add_member_success_and_duplicate():
+    a, _ = new_user("A")
+    _, b_email = new_user("B")
+    gid = new_group(a)
+
+    r = client.post(f"/groups/{gid}/members", json={"email": b_email}, headers=a)
+    assert r.status_code == 200, r.text
+    assert r.json()["email"] == b_email and r.json()["full_name"] == "B"
+    assert set(r.json()) == {"id", "full_name", "email"}
+
+    members = client.get(f"/groups/{gid}/members/", headers=a).json()
+    assert b_email in [m["email"] for m in members]
+
+    r = client.post(f"/groups/{gid}/members", json={"email": b_email}, headers=a)
+    assert r.status_code == 400
+
+
+def test_add_member_errors():
+    a, _ = new_user()
+    outsider, _ = new_user()
+    _, c_email = new_user()
+    gid = new_group(a)
+
+    assert client.post(f"/groups/{gid}/members", json={"email": c_email}, headers=outsider).status_code == 403
+    assert client.post(f"/groups/{gid}/members", json={"email": "nobody_x@example.com"},
+                       headers=a).status_code == 404
+    assert client.post("/groups/999999/members", json={"email": c_email}, headers=a).status_code == 404
+    assert client.post(f"/groups/{gid}/members", json={"email": c_email}).status_code == 401
+
+
+# ---------- GET /groups/{id}/summary ----------
+
+def test_group_summary_math():
+    a, a_email = new_user("A")
+    b, b_email = new_user("B")
+    gid = new_group(a)
+    assert client.post(f"/groups/{gid}/members", json={"email": b_email}, headers=a).status_code == 200
+
+    r = client.post(f"/groups/{gid}/expenses", headers=a, json={
+        "date": datetime.now(timezone.utc).isoformat(), "category": "Food",
+        "amount": 100, "description": "Dinner", "split_type": "equal",
+    })
+    assert r.status_code == 200, r.text
+
+    r = client.get(f"/groups/{gid}/summary", headers=b)
+    assert r.status_code == 200
+    rows = {row["email"]: row for row in r.json()}
+    assert rows[a_email]["paid"] == 100 and rows[a_email]["share"] == 50 and rows[a_email]["balance"] == 50
+    assert rows[b_email]["paid"] == 0 and rows[b_email]["share"] == 50 and rows[b_email]["balance"] == -50
+    assert set(rows[a_email]) == {"id", "full_name", "email", "paid", "share", "balance"}
+
+
+def test_group_summary_errors():
+    a, _ = new_user()
+    outsider, _ = new_user()
+    gid = new_group(a)
+    assert client.get(f"/groups/{gid}/summary", headers=outsider).status_code == 403
+    assert client.get("/groups/999999/summary", headers=a).status_code == 404
+    assert client.get(f"/groups/{gid}/summary").status_code == 401
+    # empty group: just the creator, all zeros
+    assert [(r["paid"], r["share"], r["balance"]) for r in
+            client.get(f"/groups/{gid}/summary", headers=a).json()] == [(0, 0, 0)]
+
+
+# ---------- POST /ai/categorize ----------
+
+@pytest.mark.parametrize("text,expected", [
+    ("Rs 250 spent at SWIGGY", "Food"),
+    ("Rs.250 debited to VPA swiggy@icici", "Food"),
+    ("Uber trip", "Transportation"),
+    ("Petrol at HPCL", "Transportation"),
+    ("Amazon Prime Video", "Entertainment"),
+    ("Airtel recharge", "Bills"),
+    ("Apollo Pharmacy", "Health"),
+    ("Coursera course", "Education"),
+    ("Flipkart order", "Shopping"),
+    ("UPI to ravi@okaxis", "Others"),
+    ("Coca cola", "Others"),
+    ("youtube video", "Others"),
+])
+def test_rule_category(text, expected):
+    assert gemini.rule_category(text)[0] == expected
+
+
+def test_categorize_no_key_uses_rules(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(gemini.requests, "post", lambda *a, **k: pytest.fail("network called"))
+    headers, _ = new_user()
+    r = client.post("/ai/categorize", headers=headers, json={"items": [
+        {"id": "a", "text": "Rs 250 spent at SWIGGY"}, {"id": "b", "text": "ATM withdrawal"},
+    ]})
+    assert r.status_code == 200, r.text
+    res = r.json()["results"]
+    assert res["a"]["category"] == "Food" and res["a"]["source"] == "rules"
+    assert res["b"]["category"] == "Others" and res["b"]["source"] == "rules"
+    assert isinstance(res["a"]["confidence"], float)
+
+
+def test_categorize_with_gemini(captured):
+    captured["response"] = FakeResp({"answers": {
+        "t0": {"type": "choice", "choice": "food", "confidence": 0.93, "probabilities": {"food": 0.93}},
+        "t1": {"type": "choice", "choice": "shopping", "confidence": 0.3},
+        "t2": {"type": "choice", "choice": "other", "confidence": 0.8},
+    }})
+    headers, _ = new_user()
+    r = client.post("/ai/categorize", headers=headers, json={"items": [
+        {"id": "x1", "text": "Paid Rs 180 to\nZOMATO"},
+        {"id": "x2", "text": "Netflix monthly"},
+        {"id": "x3", "text": "Sent to Mom"},
+    ]})
+    assert r.status_code == 200, r.text
+    res = r.json()["results"]
+    assert res["x1"] == {"category": "Food", "confidence": 0.93, "source": "gemini"}
+    assert res["x2"]["source"] == "rules" and res["x2"]["category"] == "Entertainment"  # low confidence
+    assert res["x3"] == {"category": "Others", "confidence": 0.8, "source": "gemini"}
+
+    assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/decisions"
+    assert captured["headers"]["x-goog-api-key"] == "test-key"
+    assert captured["timeout"] == 30
+    body = captured["json"]
+    assert body["model"] == "gemini-decision-1"
+    assert body["input"] == "#0: Paid Rs 180 to ZOMATO\n#1: Netflix monthly\n#2: Sent to Mom"
+    assert set(body["questions"]) == {"t0", "t1", "t2"}
+    q = body["questions"]["t1"]
+    assert q["type"] == "choice" and "#1" in q["instructions"]
+    assert set(q["criteria"]) == {"food", "transportation", "shopping", "entertainment",
+                                  "bills", "health", "education", "other"}
+
+
+@pytest.mark.parametrize("response", [
+    requests.ConnectionError("down"),
+    FakeResp({"error": {"message": "quota"}}, 429),
+    FakeResp(["not", "a", "dict"]),
+    FakeResp({"answers": "garbage"}),
+])
+def test_categorize_gemini_failure_falls_back(captured, response):
+    captured["response"] = response
+    headers, _ = new_user()
+    r = client.post("/ai/categorize", headers=headers, json={"items": [{"id": "1", "text": "Ola ride"}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["results"]["1"]["category"] == "Transportation"
+    assert r.json()["results"]["1"]["source"] == "rules"
+
+
+def test_categorize_validation():
+    headers, _ = new_user()
+    assert client.post("/ai/categorize", headers=headers, json={"items": []}).status_code == 422
+    too_many = [{"id": str(i), "text": "x"} for i in range(101)]
+    assert client.post("/ai/categorize", headers=headers, json={"items": too_many}).status_code == 422
+    assert client.post("/ai/categorize", json={"items": [{"id": "1", "text": "x"}]}).status_code == 401
+
+
+# ---------- POST /ai/chat ----------
+
+def test_chat_no_key_503(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    headers, _ = new_user()
+    r = client.post("/ai/chat", headers=headers, json={"messages": [{"role": "user", "text": "hi"}]})
+    assert r.status_code == 503
+    assert r.json() == {"detail": "Gemini API key not set on the server (GEMINI_API_KEY)"}
+
+
+def test_chat_with_mocked_gemini(captured):
+    headers, _ = new_user("Chatty")
+    r = client.post("/expenses/", headers=headers, json={
+        "date": datetime.now().isoformat(), "category": "Food", "amount": 180,
+        "description": "bubble tea xyz123", "payment_method": "UPI",
+    })
+    assert r.status_code == 200, r.text
+    captured["response"] = FakeResp({"candidates": [{"content": {"role": "model", "parts": [
+        {"text": "You spent 180 on food "}, {"text": "this month 🧋"},
+    ]}}]})
+
+    msgs = [
+        {"role": "user", "text": "hi"},
+        {"role": "model", "text": "hey!"},
+        {"role": "user", "text": "how much on food?"},
+    ]
+    r = client.post("/ai/chat", headers=headers, json={"messages": msgs})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"reply": "You spent 180 on food this month 🧋"}
+
+    assert captured["url"].endswith("/v1beta/models/gemini-3.5-flash-lite:generateContent")
+    assert captured["headers"]["x-goog-api-key"] == "test-key"
+    body = captured["json"]
+    assert body["contents"] == [{"role": m["role"], "parts": [{"text": m["text"]}]} for m in msgs]
+    assert body["generationConfig"] == {"thinkingConfig": {"thinkingLevel": "low"}}
+    system = body["systemInstruction"]["parts"][0]["text"]
+    assert "money buddy" in system
+    assert "bubble tea xyz123" in system and "Food" in system and "180.00" in system and "UPI" in system
+    assert len(system) < 3500
+
+
+@pytest.mark.parametrize("response,detail_part", [
+    (FakeResp({"error": {"message": "API key not valid"}}, 400), "API key not valid"),
+    (requests.Timeout("slow"), "Timeout"),
+    (FakeResp({"candidates": []}), "no reply"),
+])
+def test_chat_gemini_error_502(captured, response, detail_part):
+    captured["response"] = response
+    headers, _ = new_user()
+    r = client.post("/ai/chat", headers=headers, json={"messages": [{"role": "user", "text": "hi"}]})
+    assert r.status_code == 502
+    assert detail_part in r.json()["detail"]
+
+
+def test_chat_validation():
+    headers, _ = new_user()
+    assert client.post("/ai/chat", headers=headers, json={"messages": []}).status_code == 422
+    bad_role = {"messages": [{"role": "system", "text": "hi"}]}
+    assert client.post("/ai/chat", headers=headers, json=bad_role).status_code == 422
+    assert client.post("/ai/chat", json={"messages": [{"role": "user", "text": "hi"}]}).status_code == 401

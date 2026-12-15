@@ -62,22 +62,22 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           data: Theme.of(context).copyWith(
             colorScheme: isDarkMode
                 ? const ColorScheme.dark(
-                    primary: Colors.blue, // Primary color for selection
+                    primary: const Color(0xFF268468), // Primary color for selection
                     onPrimary: Colors.white, // Text color on primary
                     surface: Color(0xFF303030), // Background color
                     onSurface: Colors.white, // Regular text color
-                    secondaryContainer: Colors.blue, // Selected item background
+                    secondaryContainer: const Color(0xFF268468), // Selected item background
                   )
                 : const ColorScheme.light(
-                    primary: Colors.blue,
+                    primary: const Color(0xFF268468),
                     onPrimary: Colors.white,
                     surface: Colors.white,
                     onSurface: Colors.black,
-                    secondaryContainer: Colors.blue,
+                    secondaryContainer: const Color(0xFF268468),
                   ),
             textButtonTheme: TextButtonThemeData(
               style: TextButton.styleFrom(
-                foregroundColor: isDarkMode ? Colors.white : Colors.blue, // Button text color
+                foregroundColor: isDarkMode ? Colors.white : const Color(0xFF268468), // Button text color
               ),
             ),
             dialogBackgroundColor: isDarkMode ? const Color(0xFF303030) : Colors.white,

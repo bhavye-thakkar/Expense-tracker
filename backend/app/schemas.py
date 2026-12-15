@@ -1,6 +1,6 @@
-from pydantic import BaseModel, EmailStr, constr, confloat
+from pydantic import BaseModel, EmailStr, Field, constr, confloat
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 
 # Common base class for expense schemas
@@ -121,3 +121,53 @@ class GroupMemberBase(BaseModel):
 
 class GroupMember(GroupMemberBase):
     joined_at: datetime
+
+
+class UserProfile(GroupMemberBase):
+    pass
+
+
+class UserUpdate(BaseModel):
+    full_name: constr(strip_whitespace=True, min_length=1)
+
+
+class MemberAdd(BaseModel):
+    email: constr(strip_whitespace=True, min_length=1)
+
+
+class MemberSummary(GroupMemberBase):
+    paid: float
+    share: float
+    balance: float
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "model"]
+    text: constr(min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=50)
+
+
+class ChatReply(BaseModel):
+    reply: str
+
+
+class CategorizeItem(BaseModel):
+    id: str
+    text: constr(max_length=1000)
+
+
+class CategorizeRequest(BaseModel):
+    items: list[CategorizeItem] = Field(min_length=1, max_length=100)
+
+
+class CategoryResult(BaseModel):
+    category: str
+    confidence: float
+    source: Literal["gemini", "rules"]
+
+
+class CategorizeResponse(BaseModel):
+    results: dict[str, CategoryResult]

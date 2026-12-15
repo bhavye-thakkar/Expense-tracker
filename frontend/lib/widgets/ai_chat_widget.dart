@@ -1,372 +1,238 @@
 import 'package:flutter/material.dart';
-import 'package:dart_openai/dart_openai.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
-import '../models/expense.dart';
-import '../config/api_config.dart';
-import '../extensions/iterable_extensions.dart';
+import '../services/api_service.dart';
 
+/// Gemini money buddy. The backend holds the API key and adds the user's own expense data
+/// to the prompt, so the app only sends the conversation.
 class AIChatWidget extends StatefulWidget {
-  final List<Expense> expenses;
-
-  const AIChatWidget({Key? key, required this.expenses}) : super(key: key);
+  const AIChatWidget({Key? key}) : super(key: key);
 
   @override
-  _AIChatWidgetState createState() => _AIChatWidgetState();
+  State<AIChatWidget> createState() => _AIChatWidgetState();
 }
 
 class _AIChatWidgetState extends State<AIChatWidget> {
-  final TextEditingController _messageController = TextEditingController();
-  final List<Map<String, String>> _messages = [];
+  final _api = ApiService();
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  final List<Map<String, String>> _messages = []; // {'role': 'user'|'model', 'text': ...}
   bool _isTyping = false;
 
-  @override
-  void initState() {
-    super.initState();
-    OpenAI.apiKey = ApiConfig.openAiKey;
-    _initializeChat();
-  }
-
-  void _initializeChat() {
-    final expenseSummary = _createExpenseSummary();
-    // Add system message (invisible to user)
-    _messages.add({
-      'role': 'system',
-      'content': '''You are an AI financial advisor with access to the following expense data:
-
-$expenseSummary
-
-Your role is to:
-1. Analyze spending patterns and trends
-2. Identify potential areas for savings
-3. Provide actionable financial advice
-4. Highlight unusual spending patterns
-5. Make budget recommendations
-6. Answer questions about the expense data
-7. Calculate financial metrics when asked
-
-Use Markdown formatting in your responses:
-- Use **bold** for important numbers and key insights
-- Use bullet points and numbered lists for multiple items
-- Use `code` formatting for specific amounts or percentages
-- Use ### for section headers when organizing long responses
-- Use > for important quotes or key takeaways
-- Use tables when comparing data
-
-Keep responses concise but informative. When making observations, explain the reasoning behind your insights. If asked about timeframes or categories not present in the data, politely explain what data is available.
-
-When providing monetary values, always use the \$ symbol and format numbers with two decimal places.'''
-    });
-
-    // Add welcome message from AI (visible to user)
-    _messages.add({
-      'role': 'assistant',
-      'content': '''### 👋 Welcome to Your Personal Finance Assistant!
-
-I'm here to help you analyze your expenses and provide financial insights. I can help you with:
-
-- Analyzing spending patterns
-- Identifying saving opportunities
-- Tracking expenses by category
-- Comparing monthly spending
-- Providing budget recommendations
-
-Try asking me questions like:
-- "What's my total spending?"
-- "Which category do I spend most on?"
-- "How has my spending changed over time?"
-- "Any suggestions for saving money?"
-- "What's my monthly spending trend?"
-
-Feel free to ask any questions about your expenses!'''
-    });
-  }
-
-  String _createExpenseSummary() {
-    final expenses = widget.expenses;
-    if (expenses.isEmpty) {
-      return "There are no expenses recorded yet.";
-    }
-
-    // Group expenses by category with descriptions
-    final categoryExpensesWithDetails = <String, List<Map<String, dynamic>>>{};
-    final monthlyExpenses = <String, double>{};
-    DateTime? earliestDate;
-    DateTime? latestDate;
-    
-    for (var expense in expenses) {
-      // Category grouping with details
-      categoryExpensesWithDetails.update(
-        expense.category,
-        (value) => [...value, {
-          'amount': expense.amount,
-          'date': expense.date,
-          'description': expense.description,
-          'payment_method': expense.paymentMethod,
-        }],
-        ifAbsent: () => [{
-          'amount': expense.amount,
-          'date': expense.date,
-          'description': expense.description,
-          'payment_method': expense.paymentMethod,
-        }],
-      );
-
-      // Monthly grouping
-      final monthKey = '${expense.date.year}-${expense.date.month.toString().padLeft(2, '0')}';
-      monthlyExpenses.update(
-        monthKey,
-        (value) => value + expense.amount,
-        ifAbsent: () => expense.amount,
-      );
-
-      // Track date range
-      if (earliestDate == null || expense.date.isBefore(earliestDate)) {
-        earliestDate = expense.date;
-      }
-      if (latestDate == null || expense.date.isAfter(latestDate)) {
-        latestDate = expense.date;
-      }
-    }
-
-    final totalExpense = expenses.fold<double>(
-      0,
-      (sum, expense) => sum + expense.amount,
-    );
-
-    // Calculate statistics
-    final averageExpense = totalExpense / expenses.length;
-    final highestExpense = expenses.map((e) => e.amount).reduce((a, b) => a > b ? a : b);
-    final lowestExpense = expenses.map((e) => e.amount).reduce((a, b) => a < b ? a : b);
-
-    final summary = StringBuffer();
-    summary.writeln('### Expense Analysis Summary');
-    summary.writeln('Period: ${earliestDate?.toString().split(' ')[0]} to ${latestDate?.toString().split(' ')[0]}');
-    summary.writeln('Total number of expenses: ${expenses.length}');
-    summary.writeln('Total expenditure: \$${totalExpense.toStringAsFixed(2)}');
-    summary.writeln('Average expense: \$${averageExpense.toStringAsFixed(2)}');
-    summary.writeln('Highest single expense: \$${highestExpense.toStringAsFixed(2)}');
-    summary.writeln('Lowest single expense: \$${lowestExpense.toStringAsFixed(2)}');
-    
-    summary.writeln('\n### Category Breakdown with Details');
-    categoryExpensesWithDetails.forEach((category, expenseList) {
-      final totalCategoryAmount = expenseList.fold<double>(
-        0,
-        (sum, expense) => sum + expense['amount'] as double,
-      );
-      final percentage = (totalCategoryAmount / totalExpense * 100).toStringAsFixed(1);
-      
-      summary.writeln('\n#### $category');
-      summary.writeln('Total: \$${totalCategoryAmount.toStringAsFixed(2)} ($percentage%)');
-      summary.writeln('Details:');
-      
-      // Sort expenses by date (most recent first)
-      expenseList.sort((a, b) => (b['date'] as DateTime).compareTo(a['date'] as DateTime));
-      
-      for (var expense in expenseList) {
-        final date = (expense['date'] as DateTime).toString().split(' ')[0];
-        final amount = (expense['amount'] as double).toStringAsFixed(2);
-        final description = expense['description'] as String;
-        final paymentMethod = expense['payment_method'] as String;
-        summary.writeln('- $date: \$$amount - $description (Paid via $paymentMethod)');
-      }
-    });
-
-    summary.writeln('\n### Monthly Spending');
-    monthlyExpenses.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key))
-      ..forEach((entry) {
-        summary.writeln('${entry.key}: \$${entry.value.toStringAsFixed(2)}');
-      });
-
-    return summary.toString();
-  }
-
-  Future<void> _handleSubmit(String text) async {
-    if (text.trim().isEmpty) return;
-
-    setState(() {
-      _messages.add({'role': 'user', 'content': text});
-      _messageController.clear();
-      _isTyping = true;
-    });
-
-    try {
-      final modelMessages = _messages.map((m) {
-        return OpenAIChatCompletionChoiceMessageModel(
-          role: m['role'] == 'user' 
-              ? OpenAIChatMessageRole.user
-              : m['role'] == 'assistant'
-                  ? OpenAIChatMessageRole.assistant
-                  : OpenAIChatMessageRole.system,
-          content: [
-            OpenAIChatCompletionChoiceMessageContentItemModel.text(m['content']!),
-          ],
-        );
-      }).toList();
-
-      final chatCompletion = await OpenAI.instance.chat.create(
-        model: 'gpt-3.5-turbo',
-        messages: modelMessages,
-      );
-
-      if (chatCompletion.choices.isNotEmpty) {
-        final content = chatCompletion.choices.first.message.content;
-        final responseContent = content != null 
-            ? content.whereType<OpenAIChatCompletionChoiceMessageContentItemModel>()
-                .map((item) => item.text)
-                .join(' ')
-            : 'No response from AI';
-
-        setState(() {
-          _messages.add({
-            'role': 'assistant',
-            'content': responseContent,
-          });
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isTyping = false);
-      }
-    }
-  }
+  static const _starters = [
+    'Where did my money go this month? 💸',
+    'Roast my spending 🔥',
+    'How can I save ₹5,000 next month?',
+    "What's my biggest category?",
+  ];
 
   @override
   void dispose() {
-    _messageController.dispose();
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(String text) async {
+    text = text.trim();
+    if (text.isEmpty || _isTyping) return;
+    HapticFeedback.lightImpact();
+    _input.clear();
+    setState(() {
+      _messages.add({'role': 'user', 'text': text});
+      _isTyping = true;
+    });
+    _toBottom();
+    try {
+      // The server takes at most 50 turns; send the recent ones, starting on a user turn.
+      var recent = _messages.sublist(_messages.length > 40 ? _messages.length - 40 : 0);
+      if (recent.first['role'] != 'user') recent = recent.sublist(1);
+      final reply = await _api.aiChat(recent);
+      if (mounted) setState(() => _messages.add({'role': 'model', 'text': reply}));
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      if (mounted) {
+        setState(() => _messages.add({
+              'role': 'model',
+              'text': msg.contains('GEMINI_API_KEY')
+                  ? "🔑 I'm not switched on yet: the server needs a **Gemini API key**.\n\n"
+                      'Set `GEMINI_API_KEY` where the backend runs, restart it, and ask me again.'
+                  : '😵 Couldn\'t reach Gemini right now ($msg). Try again in a sec.',
+            }));
+      }
+    } finally {
+      if (mounted) setState(() => _isTyping = false);
+      _toBottom();
+    }
+  }
+
+  void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          _scroll.animateTo(_scroll.position.maxScrollExtent + 120,
+              duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+        }
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(children: [
+      Expanded(
+        child: _messages.isEmpty
+            ? _welcome(cs)
+            : ListView.builder(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                itemCount: _messages.length + (_isTyping ? 1 : 0),
+                itemBuilder: (context, i) =>
+                    i == _messages.length ? _typing(cs) : _bubble(_messages[i], cs),
+              ),
+      ),
+      _composer(cs),
+    ]);
+  }
+
+  Widget _welcome(ColorScheme cs) => ListView(padding: const EdgeInsets.all(20), children: [
+        const SizedBox(height: 12),
+        const Center(child: Text('✨', style: TextStyle(fontSize: 48))),
+        const SizedBox(height: 10),
+        Center(
+          child: Text('Your money buddy',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: Text('Powered by Gemini. Ask anything about your spending.',
+              textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+        ),
+        const SizedBox(height: 22),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [for (final s in _starters) ActionChip(label: Text(s), onPressed: () => _send(s))],
+        ),
+      ]);
+
+  Widget _bubble(Map<String, String> m, ColorScheme cs) {
+    final me = m['role'] == 'user';
+    return Align(
+      alignment: me ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
+        decoration: BoxDecoration(
+          color: me ? cs.primary : cs.surface,
+          border: me ? null : Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(20),
+            topRight: const Radius.circular(20),
+            bottomLeft: Radius.circular(me ? 20 : 6),
+            bottomRight: Radius.circular(me ? 6 : 20),
+          ),
+        ),
+        child: me
+            ? Text(m['text']!, style: TextStyle(color: cs.onPrimary, fontSize: 15))
+            : MarkdownBody(
+                data: m['text']!,
+                selectable: true,
+                styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+                  p: TextStyle(color: cs.onSurface, fontSize: 15, height: 1.4),
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _typing(ColorScheme cs) => Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: Border.all(color: cs.outlineVariant),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const _Dots(),
+        ),
+      );
+
+  Widget _composer(ColorScheme cs) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.send,
+                onSubmitted: _send,
+                decoration: InputDecoration(
+                  hintText: 'Ask about your money…',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
+                  fillColor: cs.surfaceContainerHighest,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              onPressed: _isTyping ? null : () => _send(_input.text),
+              icon: const Icon(Icons.arrow_upward_rounded),
+              tooltip: 'Send',
+            ),
+          ]),
+        ),
+      );
+}
+
+class _Dots extends StatefulWidget {
+  const _Dots();
+
+  @override
+  State<_Dots> createState() => _DotsState();
+}
+
+class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-
-    return Column(
-      children: [
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(8),
-            itemCount: _messages.length,
-            itemBuilder: (context, index) {
-              final message = _messages[index];
-              // Skip showing system messages
-              if (message['role'] == 'system') return const SizedBox.shrink();
-              
-              final isUser = message['role'] == 'user';
-
-              return Align(
-                alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                child: Container(
-                  margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                  padding: const EdgeInsets.all(12),
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.of(context).size.width * 0.8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isUser 
-                        ? Theme.of(context).primaryColor 
-                        : isDarkMode 
-                            ? Colors.grey[800] // Dark mode AI message background
-                            : Colors.grey[300], // Light mode AI message background
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: isUser 
-                      ? Text(
-                          message['content']!,
-                          style: const TextStyle(color: Colors.white),
-                        )
-                      : MarkdownBody(
-                          data: message['content']!,
-                          styleSheet: MarkdownStyleSheet(
-                            p: TextStyle(
-                              color: isDarkMode ? Colors.white : Colors.black,
-                            ),
-                            strong: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: isDarkMode ? Colors.white : Colors.black,
-                            ),
-                            code: TextStyle(
-                              backgroundColor: isDarkMode 
-                                  ? Colors.grey[900]
-                                  : Colors.grey[200],
-                              color: isDarkMode ? Colors.white : Colors.black,
-                              fontFamily: 'monospace',
-                            ),
-                            codeblockDecoration: BoxDecoration(
-                              color: isDarkMode 
-                                  ? Colors.grey[900]
-                                  : Colors.grey[200],
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            blockquote: TextStyle(
-                              color: isDarkMode ? Colors.white70 : Colors.black87,
-                              fontStyle: FontStyle.italic,
-                            ),
-                            h3: TextStyle(
-                              color: isDarkMode ? Colors.white : Colors.black,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            listBullet: TextStyle(
-                              color: isDarkMode ? Colors.white : Colors.black,
-                            ),
-                          ),
-                          selectable: true,
-                          onTapLink: (text, href, title) {
-                            // Handle link taps if needed
-                          },
-                        ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (_isTyping)
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 0; i < 3; i++)
           Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Row(
-              children: const [
-                Text('AI is typing...'),
-                SizedBox(width: 8),
-                SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ],
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Opacity(
+              opacity: .3 + .7 * (1 - ((_c.value * 3 - i) % 3 - 1).abs().clamp(0, 1)),
+              child: CircleAvatar(radius: 4, backgroundColor: color),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _messageController,
-                  decoration: InputDecoration(
-                    hintText: 'Ask about your expenses...',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                    ),
-                    filled: true,
-                  ),
-                  onSubmitted: _handleSubmit,
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                icon: const Icon(Icons.send),
-                onPressed: () => _handleSubmit(_messageController.text),
-              ),
-            ],
-          ),
-        ),
-      ],
+      ]),
     );
   }
+}
+
+/// Full-screen chat, opened from Home's "Ask AI".
+class AiChatPage extends StatelessWidget {
+  const AiChatPage({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Ask AI ✨')),
+        body: const AIChatWidget(),
+      );
 }

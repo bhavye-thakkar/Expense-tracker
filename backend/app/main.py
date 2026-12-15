@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from typing import List
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
-from . import crud, models, schemas
+from . import crud, gemini, models, schemas
 from .database import engine, get_db
 import os
 from dotenv import load_dotenv
@@ -95,6 +95,20 @@ def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
     return crud.create_user(db=db, user=user)
+
+
+@app.get("/users/me", response_model=schemas.UserProfile)
+def read_me(current_user: models.User = Depends(get_current_user)):
+    return current_user
+
+
+@app.patch("/users/me", response_model=schemas.UserProfile)
+def update_me(
+    body: schemas.UserUpdate,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    return crud.update_user_name(db, current_user, body.full_name)
 
 
 @app.get("/expenses/", response_model=List[schemas.Expense])
@@ -222,6 +236,43 @@ def get_group_members(
 ):
     """Get all members of a specific group"""
     return crud.get_group_members(db, group_id=group_id, current_user=current_user)
+
+
+@app.post("/groups/{group_id}/members", response_model=schemas.GroupMemberBase)
+def add_group_member(
+    group_id: int,
+    body: schemas.MemberAdd,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    return crud.add_group_member(db, group_id, body.email, current_user.id)
+
+
+@app.get("/groups/{group_id}/summary", response_model=List[schemas.MemberSummary])
+def group_summary(
+    group_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    return crud.get_group_summary(db, group_id, current_user.id)
+
+
+@app.post("/ai/chat", response_model=schemas.ChatReply)
+def ai_chat(
+    body: schemas.ChatRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    system = gemini.SYSTEM_PROMPT + "\n\n" + crud.spending_summary(db, current_user)
+    return {"reply": gemini.chat(system, [m.model_dump() for m in body.messages])}
+
+
+@app.post("/ai/categorize", response_model=schemas.CategorizeResponse)
+def ai_categorize(
+    body: schemas.CategorizeRequest,
+    current_user: models.User = Depends(get_current_user)
+):
+    return {"results": gemini.categorize([it.model_dump() for it in body.items])}
 
 
 if __name__ == "__main__":

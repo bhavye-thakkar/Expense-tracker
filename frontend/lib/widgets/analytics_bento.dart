@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../utils/prefs.dart';
+
 /* ------------------------------------------------------------------ */
 /*  Analytics Bento: Flutter port of the vasnev.art React component.   */
 /*  Four live cards (line, mirrored waves, treemap, seasonality        */
@@ -110,9 +112,8 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 const _ease = Cubic(.2, .9, .25, 1);
 const _topColors = [Color(0xFF22D3EE), Color(0xFF3C2CFF)];
 const _bottomColors = [Color(0xFFFFB800), Color(0xFFFF3DA5)];
-final _money = NumberFormat.currency(symbol: r'$', decimalDigits: 2);
 final _int = NumberFormat.decimalPattern('en_US');
-String bentoMoney(double v) => _money.format(v);
+String bentoMoney(double v) => money(v);
 
 bool _reduce(BuildContext c) => MediaQuery.maybeOf(c)?.disableAnimations ?? false;
 bool _dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;

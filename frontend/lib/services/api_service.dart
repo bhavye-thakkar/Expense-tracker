@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';  // Fixed import
 import '../models/expense.dart';
@@ -12,6 +13,9 @@ class ApiService {
   ApiService._internal();
 
   // Phone builds: flutter build apk --dart-define=API_URL=http://<your-PC-LAN-IP>:8000
+  /// Bumped after any expense is created or deleted; screens listen and reload.
+  static final changes = ValueNotifier<int>(0);
+
   static const String baseUrl = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000');
   String? _token;
   String? _tokenType;
@@ -110,6 +114,7 @@ class ApiService {
 
   // Logout method
   Future<void> logout() async {
+    me = null;
     await _clearToken();
   }
 
@@ -163,6 +168,7 @@ class ApiService {
       print('Create expense response body: ${response.body}');
 
       if (response.statusCode == 200) {
+        changes.value++;
         return Expense.fromJson(json.decode(response.body));
       } else if (response.statusCode == 401) {
         await _clearToken();
@@ -194,6 +200,7 @@ class ApiService {
       print('Delete expense response body: ${response.body}');
 
       if (response.statusCode == 200) {
+        changes.value++;
         return;
       } else if (response.statusCode == 401) {
         await _clearToken();
@@ -423,5 +430,73 @@ class ApiService {
       // Return empty list on error
       return [];
     }
+  }
+
+  // ---- profile ----
+  Map<String, dynamic>? me; // cached GET /users/me
+
+  Future<Map<String, dynamic>> getMe() async {
+    final r = await http.get(Uri.parse('$baseUrl/users/me'), headers: _headers);
+    if (r.statusCode != 200) throw Exception('Failed to load profile: ${r.body}');
+    return me = jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> updateMe(String fullName) async {
+    final r = await http.patch(Uri.parse('$baseUrl/users/me'),
+        headers: _headers, body: jsonEncode({'full_name': fullName}));
+    if (r.statusCode != 200) throw Exception('Failed to update profile: ${r.body}');
+    return me = jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  // ---- group members ----
+  Future<GroupMember> addGroupMember(int groupId, String email) async {
+    final r = await http.post(Uri.parse('$baseUrl/groups/$groupId/members'),
+        headers: _headers, body: jsonEncode({'email': email}));
+    if (r.statusCode != 200) throw Exception(_detail(r.body, 'Could not add member'));
+    return GroupMember.fromJson(jsonDecode(r.body));
+  }
+
+  /// Per member: id, full_name, email, paid, share, balance (paid - share).
+  Future<List<Map<String, dynamic>>> getGroupSummary(int groupId) async {
+    final r = await http.get(Uri.parse('$baseUrl/groups/$groupId/summary'), headers: _headers);
+    if (r.statusCode != 200) throw Exception(_detail(r.body, 'Could not load group summary'));
+    return (jsonDecode(r.body) as List).cast<Map<String, dynamic>>();
+  }
+
+  // ---- Gemini (server keeps the API key) ----
+  /// messages: [{'role': 'user'|'model', 'text': ...}] -> reply text.
+  Future<String> aiChat(List<Map<String, String>> messages) async {
+    final r = await http
+        .post(Uri.parse('$baseUrl/ai/chat'), headers: _headers, body: jsonEncode({'messages': messages}))
+        .timeout(const Duration(seconds: 60));
+    if (r.statusCode != 200) throw Exception(_detail(r.body, 'AI is taking a nap'));
+    return (jsonDecode(r.body) as Map<String, dynamic>)['reply'] as String;
+  }
+
+  /// items: {id: text} -> {id: (category, confidence, fromGemini)}.
+  Future<Map<String, ({String category, double confidence, bool fromGemini})>> categorize(
+      Map<String, String> items) async {
+    final r = await http
+        .post(Uri.parse('$baseUrl/ai/categorize'),
+            headers: _headers,
+            body: jsonEncode({
+              'items': [for (final e in items.entries) {'id': e.key, 'text': e.value}]
+            }))
+        .timeout(const Duration(seconds: 45));
+    if (r.statusCode != 200) throw Exception(_detail(r.body, 'Could not categorize'));
+    final results = (jsonDecode(r.body) as Map<String, dynamic>)['results'] as Map<String, dynamic>;
+    return results.map((id, v) => MapEntry(id, (
+          category: v['category'] as String,
+          confidence: (v['confidence'] as num).toDouble(),
+          fromGemini: v['source'] == 'gemini',
+        )));
+  }
+
+  static String _detail(String body, String fallback) {
+    try {
+      final d = jsonDecode(body)['detail'];
+      if (d is String) return d;
+    } catch (_) {}
+    return fallback;
   }
 }

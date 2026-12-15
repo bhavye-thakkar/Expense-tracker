@@ -1,5 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 # from typing import Optional
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from . import models, schemas
 from passlib.context import CryptContext
@@ -308,3 +309,92 @@ def get_group_members(db: Session, group_id: int, current_user: models.User):
         .all()
 
     return members
+
+
+def update_user_name(db: Session, user: models.User, full_name: str):
+    user.full_name = full_name
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def _group_for_member(db: Session, group_id: int, user_id: int):
+    group = db.query(models.Group).filter(models.Group.id == group_id).first()
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if not any(m.user_id == user_id for m in group.members):
+        raise HTTPException(status_code=403, detail="Not a member of this group")
+    return group
+
+
+def add_group_member(db: Session, group_id: int, email: str, current_user_id: int):
+    group = _group_for_member(db, group_id, current_user_id)
+    user = get_user_by_email(db, email)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if any(m.user_id == user.id for m in group.members):
+        raise HTTPException(status_code=400, detail="Already a member")
+    db.add(models.GroupMember(user_id=user.id, group_id=group.id))
+    db.commit()
+    return user
+
+
+def get_group_summary(db: Session, group_id: int, user_id: int):
+    group = _group_for_member(db, group_id, user_id)
+    paid = dict(
+        db.query(models.GroupExpense.paid_by, func.sum(models.GroupExpense.amount))
+        .filter(models.GroupExpense.group_id == group.id)
+        .group_by(models.GroupExpense.paid_by)
+        .all()
+    )
+    share = dict(
+        db.query(models.ExpenseSplit.user_id, func.sum(models.ExpenseSplit.amount))
+        .join(models.ExpenseSplit.expense)
+        .filter(models.GroupExpense.group_id == group.id)
+        .group_by(models.ExpenseSplit.user_id)
+        .all()
+    )
+    rows = []
+    for member in group.members:
+        user = member.user
+        p, s = paid.get(user.id) or 0.0, share.get(user.id) or 0.0
+        rows.append({
+            "id": user.id, "full_name": user.full_name, "email": user.email,
+            "paid": round(p, 2), "share": round(s, 2), "balance": round(p - s, 2),
+        })
+    return rows
+
+
+def spending_summary(db: Session, user: models.User, now: datetime = None) -> str:
+    """Compact plain-text digest of the user's own expenses, for the AI chat prompt."""
+    now = now or datetime.now()
+    E = models.Expense
+    this_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    last_month = (this_month - timedelta(days=1)).replace(day=1)
+
+    def total(start, end=None):
+        q = db.query(func.coalesce(func.sum(E.amount), 0.0)).filter(E.user_id == user.id, E.date >= start)
+        return (q.filter(E.date < end) if end else q).scalar()
+
+    cats = db.query(E.category, func.sum(E.amount))\
+        .filter(E.user_id == user.id, E.date >= now - timedelta(days=90))\
+        .group_by(E.category).order_by(func.sum(E.amount).desc()).limit(12).all()
+    recent = db.query(E).filter(E.user_id == user.id)\
+        .order_by(E.date.desc(), E.id.desc()).limit(30).all()
+
+    def clean(text, n):
+        return " ".join((text or "-").split())[:n]
+
+    lines = [
+        f"User: {clean(user.full_name, 40)}. Today: {now:%Y-%m-%d}. Amounts are in the user's currency.",
+        f"Spent this month ({this_month:%b %Y}): {total(this_month):.2f}. "
+        f"Last month ({last_month:%b %Y}): {total(last_month, this_month):.2f}.",
+        "Last 90 days by category: " + (", ".join(f"{clean(c, 25)} {a:.2f}" for c, a in cats) or "none"),
+        "Most recent expenses (date | category | amount | description | payment method):",
+    ]
+    lines += [
+        f"{e.date:%Y-%m-%d} | {clean(e.category, 25)} | {e.amount:.2f} | {clean(e.description, 40)}"
+        f" | {clean(e.payment_method, 15)}"
+        for e in recent
+    ] or ["none yet"]
+    return "\n".join(lines)[:3000]

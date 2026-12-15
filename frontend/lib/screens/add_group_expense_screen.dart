@@ -86,13 +86,13 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
           data: theme.copyWith(
             colorScheme: isDarkMode
                 ? const ColorScheme.dark(
-                    primary: Colors.blue,
+                    primary: const Color(0xFF268468),
                     onPrimary: Colors.white,
                     surface: Color(0xFF303030),
                     onSurface: Colors.white,
                   )
                 : const ColorScheme.light(
-                    primary: Colors.blue,
+                    primary: const Color(0xFF268468),
                     onPrimary: Colors.white,
                     surface: Colors.white,
                     onSurface: Colors.black,

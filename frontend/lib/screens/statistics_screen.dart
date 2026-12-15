@@ -4,6 +4,7 @@ import '../models/expense.dart';
 import '../services/api_service.dart';
 import '../widgets/ai_chat_widget.dart';
 import '../widgets/analytics_bento.dart';
+import '../utils/prefs.dart';
 
 class StatisticsScreen extends StatefulWidget {
   const StatisticsScreen({Key? key}) : super(key: key);
@@ -23,14 +24,26 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
   @override
   void initState() {
     super.initState();
+    ApiService.changes.addListener(_loadData);
+    Prefs.currency.addListener(_rebuild);
     _loadData();
   }
 
+  @override
+  void dispose() {
+    ApiService.changes.removeListener(_loadData);
+    Prefs.currency.removeListener(_rebuild);
+    super.dispose();
+  }
+
+  void _rebuild() => setState(() {});
+
   Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+    if (!mounted) return;
+    setState(() => _isLoading = _expenses.isEmpty);
     try {
       final expenses = await _apiService.getExpenses();
-      setState(() => _expenses = expenses);
+      if (mounted) setState(() => _expenses = expenses);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -225,7 +238,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Statistics'),
+          title: const Text('Insights'),
           actions: [
             IconButton(
               icon: const Icon(Icons.refresh),
@@ -234,8 +247,8 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           ],
           bottom: const TabBar(
             tabs: [
-              Tab(icon: Icon(Icons.pie_chart), text: 'Statistics'),
-              Tab(icon: Icon(Icons.chat), text: 'AI Assistant'),
+              Tab(text: 'Insights 📊'),
+              Tab(text: 'Ask AI ✨'),
             ],
           ),
         ),
@@ -257,7 +270,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                     ),
                   ),
                   // AI Assistant Tab
-                  AIChatWidget(expenses: _expenses),
+                  const AIChatWidget(),
                 ],
               ),
       ),
