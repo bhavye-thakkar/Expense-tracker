@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/regular_payments.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import 'app_shell.dart';
@@ -78,6 +80,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
+  }
+
+  Future<void> _stopRegular(RegularPayment r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Stop "${r.name}"?'),
+        content: const Text('It won\'t be added any more. The ones already added stay.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Stop')),
+        ],
+      ),
+    );
+    if (ok == true) await RegularPayments.remove(r.id);
   }
 
   Future<void> _logout() async {
@@ -196,6 +213,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title('Groups'),
                     const SizedBox(height: 16),
                     LabelValue('Joined', '$_groups', icon: Icons.groups_outlined),
+                  ]),
+                ),
+              ),
+              gap,
+              ValueListenableBuilder<List<RegularPayment>>(
+                valueListenable: RegularPayments.list,
+                builder: (_, regular, __) => Block(
+                  color: blockLavender,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const IconRing(Icons.event_repeat_rounded),
+                      const SizedBox(width: 12),
+                      title('Regular payments'),
+                    ]),
+                    const SizedBox(height: 12),
+                    if (regular.isEmpty)
+                      const Text('Rent, milk, Netflix… add one with + and pick how often it repeats. '
+                          'It adds itself after that.', style: TextStyle(fontSize: 13))
+                    else
+                      for (final r in regular)
+                        Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(r.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                              Text('${money(r.amount)} · ${r.paymentMethod} · every ${r.every} · '
+                                  'next ${DateFormat('d MMM').format(r.next)}',
+                                  style: const TextStyle(fontSize: 13)),
+                            ]),
+                          ),
+                          IconButton(
+                            tooltip: 'Stop ${r.name}',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => _stopRegular(r),
+                          ),
+                        ]),
                   ]),
                 ),
               ),

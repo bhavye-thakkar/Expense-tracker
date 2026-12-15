@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/regular_payments.dart';
 import '../services/sms_parser.dart';
 import '../services/sms_service.dart';
 import '../utils/constants.dart';
@@ -48,8 +49,15 @@ Future<List<SmsAdded>> autoImportSms() async {
   if (_autoRunning) return [];
   _autoRunning = true;
   try {
-    final found = await _pendingTransactions();
     final api = ApiService(), added = <SmsAdded>[];
+    var found = await _pendingTransactions();
+    // A regular payment added earlier that day with the same amount is this SMS: don't add it twice.
+    if (found.isNotEmpty && RegularPayments.list.value.isNotEmpty) {
+      final regular = (await api.getExpenses()).where((e) => e.description.startsWith(regularMark)).toList();
+      final already = found.where((t) => findDuplicate(regular, t.amount, t.date) != null).toList();
+      await Prefs.markImported(already.map((t) => t.smsId));
+      found = found.where((t) => !already.contains(t)).toList();
+    }
     for (var i = 0; i < found.length; i += 100) {
       final batch = found.sublist(i, i + 100 > found.length ? found.length : i + 100); // server takes 100 a call
       Map<String, ({String category, double confidence, bool fromGemini, String? item})> cats = {};

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/regular_payments.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import 'login_screen.dart';
@@ -41,14 +43,36 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     'Other'
   ];
 
-  final _paymentMethods = [
-    'Cash',
-    'Credit Card',
-    'Debit Card',
-    'UPI',
-    'Net Banking',
-    'Other'
-  ];
+  // Cash and UPI are the two big buttons; these are the small ones under them.
+  final _otherMethods = ['Debit Card', 'Credit Card', 'Net Banking', 'Other'];
+  String _repeat = repeatChoices.first;
+
+  // Loaded while the form is filled in, for the "already there?" check on save.
+  late final Future<List<Expense>> _existing = _apiService.getExpenses().catchError((_) => <Expense>[]);
+
+  @override
+  void initState() {
+    super.initState();
+    _existing; // start loading now
+  }
+
+  /// "Already there?" for an expense with the same amount on the same day. True = add it anyway.
+  Future<bool> _addAnyway(Expense dup) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.warning_amber_rounded),
+          title: const Text('Already there?'),
+          content: Text('${friendlyDate(dup.date)}: ${money(dup.amount)}'
+              '${dup.description.isEmpty ? ' · ${dup.category}' : ' · ${dup.description}'} (${dup.paymentMethod})'
+              '\n\nAdd it again?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Don't add")),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add anyway')),
+          ],
+        ),
+      ) ??
+      false;
 
   Future<void> _selectDate(BuildContext context) async {
     final picked = await showDatePicker(
@@ -88,21 +112,39 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           return;
         }
 
-        final expense = Expense(
-          date: _selectedDate, // Use selected date
-          category: _selectedCategory!,
-          amount: double.parse(_amountController.text),
-          description: _descriptionController.text,
-          paymentMethod: _selectedPaymentMethod!,
-        );
+        final amount = double.parse(_amountController.text);
+        final dup = findDuplicate(await _existing, amount, _selectedDate);
+        if (dup != null && !await _addAnyway(dup)) return;
 
-        await _apiService.createExpense(expense);
+        final repeats = _repeat != repeatChoices.first;
+        final note = _descriptionController.text.trim();
+        final name = note.isEmpty ? _selectedCategory! : note;
+        final day = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+        await _apiService.createExpense(Expense(
+          date: _selectedDate,
+          category: _selectedCategory!,
+          amount: amount,
+          description: repeats ? '$regularMark$name' : note,
+          paymentMethod: _selectedPaymentMethod!,
+        ));
+        if (repeats) {
+          // this one counts as the first; the next ones are added when the app opens on their day
+          await RegularPayments.add(RegularPayment(
+            id: '${DateTime.now().millisecondsSinceEpoch}',
+            name: name,
+            category: _selectedCategory!,
+            paymentMethod: _selectedPaymentMethod!,
+            every: const ['day', 'week', 'month'][repeatChoices.indexOf(_repeat) - 1],
+            amount: amount,
+            start: day,
+            done: 1,
+          ));
+        }
         widget.onExpenseAdded();
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Expense added')),
-          );
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(repeats ? '🔁 Saved. It adds itself ${_repeat.toLowerCase()} now' : 'Expense added')));
           Navigator.pop(context);
         }
       } catch (e) {
@@ -170,11 +212,10 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ]),
               ),
               const SizedBox(height: 24),
+              _paidWith(),
+              const SizedBox(height: 24),
               _choices('Category', _categories, _selectedCategory, (v) => setState(() => _selectedCategory = v),
                   icon: iconFor),
-              const SizedBox(height: 24),
-              _choices('Paid with', _paymentMethods, _selectedPaymentMethod,
-                  (v) => setState(() => _selectedPaymentMethod = v)),
               const SizedBox(height: 24),
               // Date, as a gray pill row
               Material(
@@ -197,7 +238,23 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 24),
+              const Text('Repeats', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
               const SizedBox(height: 12),
+              Pills(
+                items: repeatChoices,
+                value: repeatChoices.indexOf(_repeat),
+                onChanged: (i) => setState(() => _repeat = repeatChoices[i]),
+              ),
+              if (_repeat != repeatChoices.first)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                      'Added on its own ${_repeat.toLowerCase()} from ${DateFormat('d MMM').format(_selectedDate)}. '
+                      'Stop it any time in Profile.',
+                      style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                ),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: _descriptionController,
                 decoration: const InputDecoration(labelText: 'Note (optional)'),
@@ -231,35 +288,10 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final item in items)
-            Semantics(
-              button: true,
-              selected: field.value == item,
-              child: Material(
-                color: field.value == item ? cs.onSurface : Colors.transparent,
-                shape: StadiumBorder(side: BorderSide(color: field.value == item ? cs.onSurface : cs.outline)),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: () {
-                    field.didChange(item);
-                    onPick(item);
-                  },
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(icon == null ? 16 : 12, 10, 16, 10),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (icon != null) ...[
-                        Icon(icon(item), size: 18, color: field.value == item ? cs.surface : cs.onSurface),
-                        const SizedBox(width: 6),
-                      ],
-                      Text(item,
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: field.value == item ? cs.surface : cs.onSurface)),
-                    ]),
-                  ),
-                ),
-              ),
-            ),
+            _pill(item, field.value == item, () {
+              field.didChange(item);
+              onPick(item);
+            }, icon: icon?.call(item)),
         ]),
         if (field.hasError)
           Padding(
@@ -267,6 +299,98 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             child: Text(field.errorText!, style: TextStyle(fontSize: 12, color: cs.error)),
           ),
       ]),
+    );
+  }
+
+  /// One choice pill; the picked one is filled.
+  Widget _pill(String text, bool on, VoidCallback onTap, {IconData? icon}) {
+    final cs = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: on,
+      child: Material(
+        color: on ? cs.onSurface : Colors.transparent,
+        shape: StadiumBorder(side: BorderSide(color: on ? cs.onSurface : cs.outline)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(icon == null ? 16 : 12, 10, 16, 10),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: on ? cs.surface : cs.onSurface),
+                const SizedBox(width: 6),
+              ],
+              Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? cs.surface : cs.onSurface)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// "Cash or UPI?" as two big buttons, with cards and the rest as small pills under them. Required.
+  Widget _paidWith() {
+    final cs = Theme.of(context).colorScheme;
+    return FormField<String>(
+      initialValue: _selectedPaymentMethod,
+      validator: (v) => v == null ? 'Cash or UPI?' : null,
+      builder: (field) {
+        void pick(String m) {
+          HapticFeedback.selectionClick();
+          field.didChange(m);
+          setState(() => _selectedPaymentMethod = m);
+        }
+
+        Widget big(String m, IconData icon) {
+          final on = field.value == m;
+          final shape = RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24), side: BorderSide(color: on ? cs.onSurface : cs.outline));
+          return Expanded(
+            child: Semantics(
+              button: true,
+              selected: on,
+              child: Material(
+                color: on ? cs.onSurface : Colors.transparent,
+                shape: shape,
+                child: InkWell(
+                  customBorder: shape,
+                  onTap: () => pick(m),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 18),
+                    child: Column(children: [
+                      Icon(icon, size: 30, color: on ? cs.surface : cs.onSurface),
+                      const SizedBox(height: 6),
+                      Text(m,
+                          style: TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w700, color: on ? cs.surface : cs.onSurface)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Cash or UPI?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+          const SizedBox(height: 12),
+          Row(children: [
+            big('Cash', Icons.payments_outlined),
+            const SizedBox(width: 12),
+            big('UPI', Icons.qr_code_2_rounded),
+          ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final m in _otherMethods) _pill(m, field.value == m, () => pick(m)),
+          ]),
+          if (field.hasError)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(field.errorText!, style: TextStyle(fontSize: 12, color: cs.error)),
+            ),
+        ]);
+      },
     );
   }
 }

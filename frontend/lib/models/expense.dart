@@ -1,3 +1,15 @@
+/// An expense with the same amount on the same day: the usual sign that a payment is already there
+/// (added by hand, from SMS, or as a regular payment).
+Expense? findDuplicate(Iterable<Expense> existing, double amount, DateTime date) {
+  for (final e in existing) {
+    if ((e.amount - amount).abs() < 0.005 &&
+        e.date.year == date.year && e.date.month == date.month && e.date.day == date.day) {
+      return e;
+    }
+  }
+  return null;
+}
+
 class Expense {
   final int? id;
   final DateTime date;

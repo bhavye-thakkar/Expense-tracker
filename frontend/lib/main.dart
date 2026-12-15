@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
+import 'services/regular_payments.dart';
 import 'theme.dart';
 import 'utils/prefs.dart';
 
@@ -10,6 +11,7 @@ export 'theme.dart' show buildTheme;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Prefs.load();
+  await RegularPayments.load();
   await ApiService().init();
   runApp(const MyApp());
 }

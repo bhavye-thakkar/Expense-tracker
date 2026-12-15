@@ -5,6 +5,7 @@ import '../models/expense.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/api_service.dart';
+import '../services/regular_payments.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart';
@@ -58,12 +59,17 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {/* title falls back to "Welcome" */}
   }
 
-  /// Adds new SMS payments (last 15 days) on its own and says what it added; the bar only shows
-  /// payments that couldn't be saved this time.
+  /// Adds new SMS payments (last 15 days), then regular payments that came due, and says what it added;
+  /// the bar only shows SMS payments that couldn't be saved this time. SMS first, so a regular payment
+  /// the bank already texted about is seen as "already there".
   Future<void> _checkSms() async {
     final added = await autoImportSms();
     if (added.isNotEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(smsAddedMessage(added))));
+    }
+    final regular = await addDueRegularPayments();
+    if (regular.added > 0 && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(regularAddedMessage(regular))));
     }
     final n = await pendingSmsCount();
     if (mounted) setState(() => _newSms = n);
