@@ -51,6 +51,18 @@ class TestLogin:
         assert "token_type" in data
         assert data["token_type"] == "bearer"
 
+    def test_token_never_expires(self, client, test_user):
+        """Logins last until logout: the token carries no exp claim and keeps working."""
+        from jose import jwt
+        token = client.post(
+            "/token",
+            data={"username": test_user["email"], "password": test_user["password"]},
+        ).json()["access_token"]
+        assert "exp" not in jwt.get_unverified_claims(token)
+        me = client.get("/users/me", headers={"Authorization": f"Bearer {token}"})
+        assert me.status_code == 200
+        assert me.json()["email"] == test_user["email"]
+
     def test_invalid_password(self, client, test_user):
         """Test token generation with invalid password"""
         response = client.post(
