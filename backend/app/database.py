@@ -1,24 +1,42 @@
-from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
-from dotenv import load_dotenv
+"""MongoDB connection. Set MONGODB_URI (e.g. your Atlas mongodb+srv://... string) in backend/.env or the host's env.
+
+MONGODB_URI=mongomock:// gives an in-memory fake database (used by the tests).
+"""
 import os
+
+from dotenv import load_dotenv
+from pymongo import ASCENDING, MongoClient, ReturnDocument
 
 load_dotenv()
 
-SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./expenses.db")
+MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
+DB_NAME = os.getenv("MONGODB_DB", "spendscape")
 
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
-)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+if MONGODB_URI.startswith("mongomock://"):
+    import mongomock
 
-Base = declarative_base()
+    client = mongomock.MongoClient()
+else:
+    client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=15000)
+
+db = client[DB_NAME]
+
+db.users.create_index("email", unique=True)
+db.users.create_index("id", unique=True)
+db.expenses.create_index([("user_id", ASCENDING), ("id", ASCENDING)])
+db.groups.create_index("id", unique=True)
+db.group_members.create_index([("group_id", ASCENDING), ("user_id", ASCENDING)], unique=True)
+db.group_members.create_index("user_id")
+db.group_expenses.create_index([("group_id", ASCENDING), ("id", ASCENDING)])
+
+
+def next_id(name: str) -> int:
+    """Auto-increment integer ids (1, 2, 3...) per collection, so the API and app keep numeric ids."""
+    doc = db.counters.find_one_and_update(
+        {"_id": name}, {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER
+    )
+    return doc["seq"]
 
 
 def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+    return db

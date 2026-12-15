@@ -1,363 +1,261 @@
+"""Data access on MongoDB. Every document keeps an integer `id` (see database.next_id) so the API is unchanged.
+
+Collections: users, expenses, groups, group_members, group_expenses (splits embedded), counters.
+"""
+import re
+from collections import defaultdict
 from datetime import datetime, timedelta
-# from typing import Optional
-from sqlalchemy import func
-from sqlalchemy.orm import Session
-from . import models, schemas
-from passlib.context import CryptContext
+
 from fastapi import HTTPException, status
+from passlib.context import CryptContext
+
+from . import schemas
+from .database import next_id
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+NO_ID = {"_id": 0}  # never return Mongo's ObjectId; the API uses the integer `id`
 
 
-def get_user(db: Session, user_id: int):
-    return db.query(models.User).filter(models.User.id == user_id).first()
+class Doc(dict):
+    """A Mongo document you can also read as attributes (user.email), like the old ORM objects."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        self[name] = value
 
 
-def get_user_by_email(db: Session, email: str):
-    return db.query(models.User).filter(models.User.email == email).first()
+def _doc(d):
+    return Doc(d) if d is not None else None
 
 
-def create_user(db: Session, user: schemas.UserCreate):
-    # Additional validation for empty strings
-    if not user.password.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Password cannot be empty"
-        )
-    if not user.full_name.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Full name cannot be empty"
-        )
-
-    hashed_password = pwd_context.hash(user.password)
-    db_user = models.User(
-        email=user.email,
-        hashed_password=hashed_password,
-        full_name=user.full_name
-    )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
-    return db_user
+def _insert(coll, name: str, doc: dict) -> Doc:
+    doc = {"id": next_id(name), **doc}
+    coll.insert_one(dict(doc))  # insert a copy: insert_one adds _id to the dict it's given
+    return Doc(doc)
 
 
-def get_expenses(db: Session, user_id: int, skip: int = 0, limit: int = 100):
-    # Validate skip and limit parameters
+def _page(cursor, skip: int, limit: int):
     if skip < 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Skip value cannot be negative"
-        )
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Skip value cannot be negative")
     if limit < 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Limit value cannot be negative"
-        )
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Limit value cannot be negative")
+    # limit 0 means "no limit" in Mongo; in SQL it meant "none", so keep that
+    return [] if limit == 0 else [Doc(d) for d in cursor.sort("id", 1).skip(skip).limit(limit)]
 
-    return db.query(models.Expense)\
-             .filter(models.Expense.user_id == user_id)\
-             .offset(skip)\
-             .limit(limit)\
-             .all()
+
+# ---------------- users ----------------
+
+def get_user(db, user_id: int):
+    return _doc(db.users.find_one({"id": user_id}, NO_ID))
+
+
+def get_user_by_email(db, email: str):
+    return _doc(db.users.find_one({"email": email}, NO_ID))
+
+
+def create_user(db, user: schemas.UserCreate):
+    if not user.password.strip():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password cannot be empty")
+    if not user.full_name.strip():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Full name cannot be empty")
+    doc = _insert(db.users, "users", {
+        "email": user.email,
+        "hashed_password": pwd_context.hash(user.password),
+        "full_name": user.full_name,
+    })
+    doc["expenses"] = []  # schemas.User lists them; a new user has none
+    return doc
+
+
+def update_user_name(db, user, full_name: str):
+    db.users.update_one({"id": user.id}, {"$set": {"full_name": full_name}})
+    return get_user(db, user.id)
+
+
+# ---------------- personal expenses ----------------
+
+def get_expenses(db, user_id: int, skip: int = 0, limit: int = 100):
+    return _page(db.expenses.find({"user_id": user_id}, NO_ID), skip, limit)
 
 
 def validate_expense_data(amount: float, category: str, date: datetime):
     if amount < 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Amount must be positive"
-        )
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Amount must be positive")
     if not category.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Category cannot be empty"
-        )
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Category cannot be empty")
     if not date:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Date is required"
-        )
-
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Date is required")
     return date
 
 
-def create_expense(db: Session, expense: schemas.ExpenseCreate, user_id: int):
+def create_expense(db, expense: schemas.ExpenseCreate, user_id: int):
     date = validate_expense_data(expense.amount, expense.category, expense.date)
-
     if not expense.payment_method.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Payment method cannot be empty"
-        )
-
-    db_expense = models.Expense(
-        date=date,
-        category=expense.category,
-        amount=expense.amount,
-        description=expense.description,
-        payment_method=expense.payment_method,
-        user_id=user_id
-    )
-    db.add(db_expense)
-    db.commit()
-    db.refresh(db_expense)
-    return db_expense
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Payment method cannot be empty")
+    return _insert(db.expenses, "expenses", {
+        "date": date,
+        "category": expense.category,
+        "amount": expense.amount,
+        "description": expense.description,
+        "payment_method": expense.payment_method,
+        "user_id": user_id,
+    })
 
 
-def delete_expense(db: Session, expense_id: int, user_id: int):
-    expense = db.query(models.Expense)\
-                .filter(models.Expense.id == expense_id)\
-                .filter(models.Expense.user_id == user_id)\
-                .first()
-    if expense:
-        db.delete(expense)
-        db.commit()
-    return expense
+def delete_expense(db, expense_id: int, user_id: int):
+    expense = db.expenses.find_one_and_delete({"id": expense_id, "user_id": user_id}, projection=NO_ID)
+    return _doc(expense)
 
 
-def create_group(db: Session, name: str, user_id: int):
-    group = models.Group(name=name, created_by=user_id)
-    member = models.GroupMember(user_id=user_id)
-    group.members.append(member)
+# ---------------- groups ----------------
 
-    db.add(group)
-    db.commit()
-    db.refresh(group)
+def _get_group(db, group_id: int):
+    group = db.groups.find_one({"id": group_id}, NO_ID)
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    return Doc(group)
+
+
+def _is_member(db, group_id: int, user_id: int) -> bool:
+    return db.group_members.find_one({"group_id": group_id, "user_id": user_id}, {"_id": 1}) is not None
+
+
+def _member_ids(db, group_id: int) -> list[int]:
+    return [m["user_id"] for m in db.group_members.find({"group_id": group_id}).sort("id", 1)]
+
+
+def _add_member(db, group_id: int, user_id: int) -> Doc:
+    return _insert(db.group_members, "group_members",
+                   {"user_id": user_id, "group_id": group_id, "joined_at": datetime.utcnow()})
+
+
+def create_group(db, name: str, user_id: int):
+    group = _insert(db.groups, "groups", {"name": name, "created_by": user_id, "created_at": datetime.utcnow()})
+    _add_member(db, group.id, user_id)
     return group
 
 
-def join_group(db: Session, group_id: int, user_id: int):
-    group = db.query(models.Group).filter(models.Group.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-
-    if any(member.user_id == user_id for member in group.members):
+def join_group(db, group_id: int, user_id: int):
+    group = _get_group(db, group_id)
+    if _is_member(db, group.id, user_id):
         raise HTTPException(status_code=400, detail="Already a member")
-
-    member = models.GroupMember(user_id=user_id, group_id=group.id)
-    db.add(member)
-    db.commit()
-    return member
+    return _add_member(db, group.id, user_id)
 
 
-def create_group_expense(db: Session, group_id: int, expense: schemas.GroupExpenseCreate, paid_by: int):
-    date = validate_expense_data(expense.amount, expense.category, expense.date)
-
-    group = db.query(models.Group).filter(models.Group.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-
-    is_member = db.query(models.GroupMember).filter(
-        models.GroupMember.group_id == group.id,
-        models.GroupMember.user_id == paid_by
-    ).first()
-    if not is_member:
-        raise HTTPException(status_code=403, detail="Not a member of this group")
-
-    db_expense = models.GroupExpense(
-        group_id=group.id,
-        paid_by=paid_by,
-        date=date,
-        amount=expense.amount,
-        category=expense.category,
-        description=expense.description
-    )
-
-    member_count = len(group.members)
-    if expense.split_type == "equal":
-        split_amount = expense.amount / member_count
-        for member in group.members:
-            split = models.ExpenseSplit(
-                user_id=member.user_id,
-                amount=split_amount
-            )
-            db_expense.splits.append(split)
-    else:
-        if not expense.custom_splits:
-            raise HTTPException(
-                status_code=400,
-                detail="Custom splits required when split_type is not 'equal'"
-            )
-
-        total_percentage = sum(expense.custom_splits.values())
-        if not abs(total_percentage - 100) < 0.01:
-            raise HTTPException(
-                status_code=400,
-                detail="Split percentages must sum to 100"
-            )
-
-        for user_id, percentage in expense.custom_splits.items():
-            split = models.ExpenseSplit(
-                user_id=user_id,
-                amount=(percentage / 100) * expense.amount
-            )
-            db_expense.splits.append(split)
-
-    db.add(db_expense)
-    db.commit()
-    db.refresh(db_expense)
-    return db_expense
+def search_groups(db, name: str, skip: int = 0, limit: int = 100):
+    """Case-insensitive partial match on the group name."""
+    return _page(db.groups.find({"name": {"$regex": re.escape(name), "$options": "i"}}, NO_ID), skip, limit)
 
 
-def get_group_expenses(
-    db: Session,
-    group_id: int,
-    user_id: int,
-    skip: int = 0,
-    limit: int = 100
-):
-    # Validate skip and limit parameters
-    if skip < 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Skip value cannot be negative"
-        )
-    if limit < 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Limit value cannot be negative"
-        )
-    group = db.query(models.Group).filter(models.Group.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-
-    is_member = db.query(models.GroupMember).filter(
-        models.GroupMember.group_id == group.id,
-        models.GroupMember.user_id == user_id
-    ).first()
-    if not is_member:
-        raise HTTPException(status_code=403, detail="Not a member of this group")
-
-    expenses = db.query(models.GroupExpense).filter(
-        models.GroupExpense.group_id == group.id
-    ).offset(skip).limit(limit).all()
-
-    for expense in expenses:
-        expense.user_split = next(
-            (split.amount for split in expense.splits if split.user_id == user_id),
-            0
-        )
-        expense.is_paid_by_user = expense.paid_by == user_id
-
-    return expenses
+def get_user_groups(db, user_id: int, skip: int = 0, limit: int = 100):
+    ids = [m["group_id"] for m in db.group_members.find({"user_id": user_id})]
+    return _page(db.groups.find({"id": {"$in": ids}}, NO_ID), skip, limit)
 
 
-def delete_group_expense(
-    db: Session,
-    group_id: int,
-    expense_id: int,
-    user_id: int
-):
-    group = db.query(models.Group).filter(models.Group.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-
-    expense = db.query(models.GroupExpense).filter(
-        models.GroupExpense.id == expense_id,
-        models.GroupExpense.group_id == group.id
-    ).first()
-
-    if not expense:
-        raise HTTPException(status_code=404, detail="Expense not found")
-
-    if expense.paid_by != user_id and group.created_by != user_id:
-        raise HTTPException(
-            status_code=403,
-            detail="Only expense creator or group admin can delete expenses"
-        )
-
-    db.query(models.ExpenseSplit).filter(
-        models.ExpenseSplit.expense_id == expense_id
-    ).delete()
-
-    db.delete(expense)
-    db.commit()
-
-    return {"message": "Expense deleted successfully"}
+def get_group_members(db, group_id: int, current_user):
+    _get_group(db, group_id)
+    if not _is_member(db, group_id, current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to view this group's members")
+    ids = _member_ids(db, group_id)
+    users = {u["id"]: Doc(u) for u in db.users.find({"id": {"$in": ids}}, NO_ID)}
+    return [users[i] for i in ids if i in users]
 
 
-def get_user_groups(db: Session, user_id: int, skip: int = 0, limit: int = 100):
-    member_groups = db.query(models.Group).join(models.GroupMember).filter(
-        models.GroupMember.user_id == user_id
-    ).offset(skip).limit(limit).all()
-    return member_groups
-
-
-def get_group_members(db: Session, group_id: int, current_user: models.User):
-    # First check if the group exists
-    group = db.query(models.Group).filter(models.Group.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-
-    # Check if the current user is a member of the group
-    is_member = db.query(models.GroupMember).filter(
-        models.GroupMember.group_id == group_id,
-        models.GroupMember.user_id == current_user.id
-    ).first()
-
-    if not is_member:
-        raise HTTPException(
-            status_code=403,
-            detail="Not authorized to view this group's members"
-        )
-
-    # Get all members of the group
-    members = db.query(models.User)\
-        .join(models.GroupMember)\
-        .filter(models.GroupMember.group_id == group_id)\
-        .all()
-
-    return members
-
-
-def update_user_name(db: Session, user: models.User, full_name: str):
-    user.full_name = full_name
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-def _group_for_member(db: Session, group_id: int, user_id: int):
-    group = db.query(models.Group).filter(models.Group.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-    if not any(m.user_id == user_id for m in group.members):
+def _group_for_member(db, group_id: int, user_id: int):
+    group = _get_group(db, group_id)
+    if not _is_member(db, group.id, user_id):
         raise HTTPException(status_code=403, detail="Not a member of this group")
     return group
 
 
-def add_group_member(db: Session, group_id: int, email: str, current_user_id: int):
+def add_group_member(db, group_id: int, email: str, current_user_id: int):
     group = _group_for_member(db, group_id, current_user_id)
     user = get_user_by_email(db, email)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if any(m.user_id == user.id for m in group.members):
+    if _is_member(db, group.id, user.id):
         raise HTTPException(status_code=400, detail="Already a member")
-    db.add(models.GroupMember(user_id=user.id, group_id=group.id))
-    db.commit()
+    _add_member(db, group.id, user.id)
     return user
 
 
-def get_group_summary(db: Session, group_id: int, user_id: int):
+# ---------------- group expenses (splits embedded) ----------------
+
+def create_group_expense(db, group_id: int, expense: schemas.GroupExpenseCreate, paid_by: int):
+    date = validate_expense_data(expense.amount, expense.category, expense.date)
+    group = _get_group(db, group_id)
+    if not _is_member(db, group.id, paid_by):
+        raise HTTPException(status_code=403, detail="Not a member of this group")
+
+    if expense.split_type == "equal":
+        members = _member_ids(db, group.id)
+        shares = [(uid, expense.amount / len(members)) for uid in members]
+    else:
+        if not expense.custom_splits:
+            raise HTTPException(status_code=400, detail="Custom splits required when split_type is not 'equal'")
+        if not abs(sum(expense.custom_splits.values()) - 100) < 0.01:
+            raise HTTPException(status_code=400, detail="Split percentages must sum to 100")
+        shares = [(uid, pct / 100 * expense.amount) for uid, pct in expense.custom_splits.items()]
+
+    expense_id = next_id("group_expenses")
+    doc = {
+        "id": expense_id,
+        "group_id": group.id,
+        "paid_by": paid_by,
+        "date": date,
+        "amount": expense.amount,
+        "category": expense.category,
+        "description": expense.description,
+        "split_type": expense.split_type,
+        "splits": [
+            {"id": next_id("expense_splits"), "expense_id": expense_id, "user_id": uid, "amount": amt, "paid": False}
+            for uid, amt in shares
+        ],
+    }
+    db.group_expenses.insert_one(dict(doc))
+    return Doc(doc)
+
+
+def get_group_expenses(db, group_id: int, user_id: int, skip: int = 0, limit: int = 100):
+    if skip < 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Skip value cannot be negative")
+    if limit < 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Limit value cannot be negative")
+    _group_for_member(db, group_id, user_id)
+    expenses = _page(db.group_expenses.find({"group_id": group_id}, NO_ID), skip, limit)
+    for e in expenses:
+        e["user_split"] = next((s["amount"] for s in e["splits"] if s["user_id"] == user_id), 0)
+        e["is_paid_by_user"] = e["paid_by"] == user_id
+    return expenses
+
+
+def delete_group_expense(db, group_id: int, expense_id: int, user_id: int):
+    group = _get_group(db, group_id)
+    expense = db.group_expenses.find_one({"id": expense_id, "group_id": group.id})
+    if not expense:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    if expense["paid_by"] != user_id and group.created_by != user_id:
+        raise HTTPException(status_code=403, detail="Only expense creator or group admin can delete expenses")
+    db.group_expenses.delete_one({"id": expense_id})  # its splits are embedded, so they go with it
+    return {"message": "Expense deleted successfully"}
+
+
+def get_group_summary(db, group_id: int, user_id: int):
     group = _group_for_member(db, group_id, user_id)
-    paid = dict(
-        db.query(models.GroupExpense.paid_by, func.sum(models.GroupExpense.amount))
-        .filter(models.GroupExpense.group_id == group.id)
-        .group_by(models.GroupExpense.paid_by)
-        .all()
-    )
-    share = dict(
-        db.query(models.ExpenseSplit.user_id, func.sum(models.ExpenseSplit.amount))
-        .join(models.ExpenseSplit.expense)
-        .filter(models.GroupExpense.group_id == group.id)
-        .group_by(models.ExpenseSplit.user_id)
-        .all()
-    )
+    # ponytail: sums in Python over the group's expenses; switch to an aggregation pipeline if groups get huge.
+    paid, share = defaultdict(float), defaultdict(float)
+    for e in db.group_expenses.find({"group_id": group.id}, {"paid_by": 1, "amount": 1, "splits": 1}):
+        paid[e["paid_by"]] += e["amount"]
+        for s in e.get("splits", []):
+            share[s["user_id"]] += s["amount"]
     rows = []
-    for member in group.members:
-        user = member.user
-        p, s = paid.get(user.id) or 0.0, share.get(user.id) or 0.0
+    for user in get_group_members(db, group.id, Doc(id=user_id)):
+        p, s = paid[user.id], share[user.id]
         rows.append({
             "id": user.id, "full_name": user.full_name, "email": user.email,
             "paid": round(p, 2), "share": round(s, 2), "balance": round(p - s, 2),
@@ -365,22 +263,24 @@ def get_group_summary(db: Session, group_id: int, user_id: int):
     return rows
 
 
-def spending_summary(db: Session, user: models.User, now: datetime = None) -> str:
+# ---------------- AI chat context ----------------
+
+def spending_summary(db, user, now: datetime = None) -> str:
     """Compact plain-text digest of the user's own expenses, for the AI chat prompt."""
     now = now or datetime.now()
-    E = models.Expense
     this_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     last_month = (this_month - timedelta(days=1)).replace(day=1)
 
     def total(start, end=None):
-        q = db.query(func.coalesce(func.sum(E.amount), 0.0)).filter(E.user_id == user.id, E.date >= start)
-        return (q.filter(E.date < end) if end else q).scalar()
+        rng = {"$gte": start, **({"$lt": end} if end else {})}
+        return sum(e["amount"] for e in db.expenses.find({"user_id": user.id, "date": rng}, {"amount": 1}))
 
-    cats = db.query(E.category, func.sum(E.amount))\
-        .filter(E.user_id == user.id, E.date >= now - timedelta(days=90))\
-        .group_by(E.category).order_by(func.sum(E.amount).desc()).limit(12).all()
-    recent = db.query(E).filter(E.user_id == user.id)\
-        .order_by(E.date.desc(), E.id.desc()).limit(30).all()
+    by_cat = defaultdict(float)
+    for e in db.expenses.find({"user_id": user.id, "date": {"$gte": now - timedelta(days=90)}},
+                              {"category": 1, "amount": 1}):
+        by_cat[e["category"]] += e["amount"]
+    cats = sorted(by_cat.items(), key=lambda kv: kv[1], reverse=True)[:12]
+    recent = db.expenses.find({"user_id": user.id}, NO_ID).sort([("date", -1), ("id", -1)]).limit(30)
 
     def clean(text, n):
         return " ".join((text or "-").split())[:n]
@@ -393,8 +293,8 @@ def spending_summary(db: Session, user: models.User, now: datetime = None) -> st
         "Most recent expenses (date | category | amount | description | payment method):",
     ]
     lines += [
-        f"{e.date:%Y-%m-%d} | {clean(e.category, 25)} | {e.amount:.2f} | {clean(e.description, 40)}"
-        f" | {clean(e.payment_method, 15)}"
+        f"{e['date']:%Y-%m-%d} | {clean(e['category'], 25)} | {e['amount']:.2f} | {clean(e.get('description'), 40)}"
+        f" | {clean(e.get('payment_method'), 15)}"
         for e in recent
     ] or ["none yet"]
     return "\n".join(lines)[:3000]

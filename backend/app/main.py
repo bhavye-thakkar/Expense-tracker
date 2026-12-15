@@ -1,17 +1,14 @@
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from sqlalchemy.orm import Session
 from typing import List
 from jose import JWTError, jwt
-from . import crud, gemini, models, schemas
-from .database import engine, get_db
+from . import crud, gemini, schemas
+from .database import get_db
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
-
-models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Expense Tracker API")
 
@@ -52,7 +49,7 @@ def create_access_token(data: dict):
     return jwt.encode(data.copy(), SECRET_KEY, algorithm=ALGORITHM)
 
 
-async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+async def get_current_user(token: str = Depends(oauth2_scheme), db=Depends(get_db)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -72,7 +69,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: Session = De
 
 
 @app.post("/token")
-async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+async def login(form_data: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
     user = crud.get_user_by_email(db, form_data.username)
     if not user or not crud.pwd_context.verify(form_data.password, user.hashed_password):
         raise HTTPException(
@@ -85,7 +82,7 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = 
 
 
 @app.post("/users/", response_model=schemas.User)
-def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
+def create_user(user: schemas.UserCreate, db=Depends(get_db)):
     db_user = crud.get_user_by_email(db, email=user.email)
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -93,15 +90,15 @@ def create_user(user: schemas.UserCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/users/me", response_model=schemas.UserProfile)
-def read_me(current_user: models.User = Depends(get_current_user)):
+def read_me(current_user=Depends(get_current_user)):
     return current_user
 
 
 @app.patch("/users/me", response_model=schemas.UserProfile)
 def update_me(
     body: schemas.UserUpdate,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     return crud.update_user_name(db, current_user, body.full_name)
 
@@ -110,8 +107,8 @@ def update_me(
 def read_expenses(
     skip: int = 0,
     limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     expenses = crud.get_expenses(db, user_id=current_user.id, skip=skip, limit=limit)
     return expenses
@@ -120,8 +117,8 @@ def read_expenses(
 @app.post("/expenses/", response_model=schemas.Expense)
 def create_expense(
     expense: schemas.ExpenseCreate,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     return crud.create_expense(db=db, expense=expense, user_id=current_user.id)
 
@@ -129,8 +126,8 @@ def create_expense(
 @app.delete("/expenses/{expense_id}")
 def delete_expense(
     expense_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     expense = crud.delete_expense(db=db, expense_id=expense_id, user_id=current_user.id)
     if expense is None:
@@ -141,8 +138,8 @@ def delete_expense(
 @app.post("/groups/", response_model=schemas.Group)
 def create_group(
     group: schemas.GroupCreate,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
 ):
     return crud.create_group(db, group.name, current_user.id)
 
@@ -150,8 +147,8 @@ def create_group(
 @app.post("/groups/{group_id}/join")
 def join_group(
     group_id: int,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
 ):
     return crud.join_group(db, group_id, current_user.id)
 
@@ -160,8 +157,8 @@ def join_group(
 def list_user_groups(
     skip: int = 0,
     limit: int = 100,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
 ):
     """List all groups that the current user is a member of"""
     return crud.get_user_groups(db, current_user.id, skip=skip, limit=limit)
@@ -171,8 +168,8 @@ def list_user_groups(
 def create_group_expense(
     group_id: int,
     expense: schemas.GroupExpenseCreate,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
 ):
     return crud.create_group_expense(db, group_id, expense, current_user.id)
 
@@ -182,8 +179,8 @@ def list_group_expenses(
     group_id: int,
     skip: int = 0,
     limit: int = 100,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
 ):
     return crud.get_group_expenses(
         db,
@@ -198,8 +195,8 @@ def list_group_expenses(
 def delete_group_expense(
     group_id: int,
     expense_id: int,
-    current_user: models.User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
 ):
     return crud.delete_group_expense(
         db,
@@ -215,19 +212,17 @@ def search_groups(
     name: str,
     skip: int = 0,
     limit: int = 100,
-    db: Session = Depends(get_db)
+    db=Depends(get_db)
 ):
     """Search for groups by name (case-insensitive partial match)"""
-    return db.query(models.Group).filter(
-        models.Group.name.ilike(f"%{name}%")
-    ).offset(skip).limit(limit).all()
+    return crud.search_groups(db, name, skip=skip, limit=limit)
 
 
 @app.get("/groups/{group_id}/members/", response_model=List[schemas.GroupMemberBase])
 def get_group_members(
     group_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     """Get all members of a specific group"""
     return crud.get_group_members(db, group_id=group_id, current_user=current_user)
@@ -237,8 +232,8 @@ def get_group_members(
 def add_group_member(
     group_id: int,
     body: schemas.MemberAdd,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     return crud.add_group_member(db, group_id, body.email, current_user.id)
 
@@ -246,8 +241,8 @@ def add_group_member(
 @app.get("/groups/{group_id}/summary", response_model=List[schemas.MemberSummary])
 def group_summary(
     group_id: int,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     return crud.get_group_summary(db, group_id, current_user.id)
 
@@ -255,8 +250,8 @@ def group_summary(
 @app.post("/ai/chat", response_model=schemas.ChatReply)
 def ai_chat(
     body: schemas.ChatRequest,
-    db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user)
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
 ):
     system = gemini.SYSTEM_PROMPT + "\n\n" + crud.spending_summary(db, current_user)
     return {"reply": gemini.chat(system, [m.model_dump() for m in body.messages])}
@@ -265,7 +260,7 @@ def ai_chat(
 @app.post("/ai/categorize", response_model=schemas.CategorizeResponse)
 def ai_categorize(
     body: schemas.CategorizeRequest,
-    current_user: models.User = Depends(get_current_user)
+    current_user=Depends(get_current_user)
 ):
     return {"results": gemini.categorize([it.model_dump() for it in body.items])}
 
