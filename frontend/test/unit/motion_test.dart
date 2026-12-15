@@ -9,8 +9,11 @@ Widget _app(Widget child, {bool reduce = false}) => MaterialApp(
       ),
     );
 
-double _opacity(WidgetTester t, Finder of) =>
-    t.widget<Opacity>(find.ancestor(of: of, matching: find.byType(Opacity)).first).opacity;
+// The fade inside the i-th Entrance (route transitions add their own FadeTransitions higher up).
+double _opacity(WidgetTester t, int i) => t
+    .widget<FadeTransition>(find.descendant(of: find.byType(Entrance).at(i), matching: find.byType(FadeTransition)))
+    .opacity
+    .value;
 
 void main() {
   testWidgets('Entrance cascades: later items start later, all end fully visible', (t) async {
@@ -18,16 +21,15 @@ void main() {
       for (var i = 0; i < 3; i++) Entrance(child: Text('item $i')),
     ])));
     await t.pump(const Duration(milliseconds: 200));
-    final first = _opacity(t, find.text('item 0')), last = _opacity(t, find.text('item 2'));
-    expect(first, greaterThan(last)); // staggered
+    expect(_opacity(t, 0), greaterThan(_opacity(t, 2))); // staggered
     await t.pumpAndSettle();
-    expect(_opacity(t, find.text('item 0')), 1);
-    expect(_opacity(t, find.text('item 2')), 1);
+    expect(_opacity(t, 0), 1);
+    expect(_opacity(t, 2), 1);
   });
 
   testWidgets('Entrance does nothing when the system asks for reduced motion', (t) async {
     await t.pumpWidget(_app(const Entrance(child: Text('still')), reduce: true));
-    expect(find.ancestor(of: find.text('still'), matching: find.byType(Opacity)), findsNothing);
+    expect(find.descendant(of: find.byType(Entrance), matching: find.byType(FadeTransition)), findsNothing);
   });
 
   testWidgets('Pressable shrinks under the finger and springs back', (t) async {

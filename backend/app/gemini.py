@@ -1,4 +1,5 @@
 """Gemini REST calls (plain `requests`) plus the keyword fallback for categorization."""
+import json
 import logging
 import os
 import re
@@ -23,7 +24,8 @@ CATEGORIES = {
     "education": "Education", "other": "Others",
 }
 CRITERIA = {
-    "food": "Restaurants, cafes, groceries, food delivery (Swiggy, Zomato, Blinkit)",
+    "food": "Restaurants, cafes, tea or chai stalls, snacks, sweets, bakeries, dairy, paan or pan parlour items "
+            "like padika, groceries and kirana stores, food delivery (Swiggy, Zomato, Blinkit)",
     "transportation": "Cabs, autos, metro, trains, flights, fuel, parking, tolls (Uber, Ola, Rapido, IRCTC)",
     "shopping": "Online and retail shopping, clothes, electronics (Amazon, Flipkart, Myntra)",
     "entertainment": "Movies, events, streaming, games, music (Netflix, Spotify, BookMyShow)",
@@ -39,7 +41,8 @@ RULES = [
     ("Education", ["udemy", "coursera", "school", "college", "fees", "byju", "byjus", "byju's"]),
     ("Health", ["pharmacy", "apollo", "1mg", "pharmeasy", "hospital", "clinic"]),
     ("Bills", ["airtel", "jio", "vi", "electricity", "bescom", "broadband", "rent", "emi", "insurance", "lic"]),
-    ("Food", ["swiggy", "zomato", "blinkit", "zepto", "bigbasket", "big basket", "dominos", "domino's"]),
+    ("Food", ["swiggy", "zomato", "blinkit", "zepto", "bigbasket", "big basket", "dominos", "domino's",
+              "pan", "paan", "padika", "chai", "tea", "kirana", "sweets", "bakery", "dairy", "restaurant", "cafe"]),
     ("Transportation", ["uber", "ola", "rapido", "irctc", "metro", "fuel", "petrol", "hpcl", "iocl", "bpcl"]),
     ("Shopping", ["amazon", "flipkart", "myntra", "ajio", "meesho"]),
 ]
@@ -126,19 +129,56 @@ def decide_categories(items: list[dict]) -> dict:
     return out
 
 
+ITEM_PROMPT = (
+    "Each line is one payment made in India: the amount, where it was paid, and how. Using both the place and "
+    "the amount, guess in 1-3 words what was most likely bought, the way people say it locally "
+    "(e.g. Rs 20 at a pan parlour -> Padika, Rs 15 at a tea stall -> Chai, Rs 500 at a petrol pump -> Petrol, "
+    "Rs 450 at Swiggy -> Food order). Use null for transfers to a person or when there is no good guess.\n"
+    'Answer only JSON: {"items": [{"i": <line number>, "item": <string or null>}]}\n\n'
+)
+
+
+def guess_items(items: list[dict]) -> dict:
+    """items: [{"id", "text"}] -> {id: "Padika"} for lines Gemini could guess. Raises on any failure."""
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    lines = "\n".join(f"{i}: {' '.join(it['text'].split())}" for i, it in enumerate(items))
+    data = _post(f"{BASE_URL}/models/{model}:generateContent", {
+        "contents": [{"role": "user", "parts": [{"text": ITEM_PROMPT + lines}]}],
+        "generationConfig": {"responseMimeType": "application/json"},
+    })
+    text = "".join(p.get("text", "") for p in data["candidates"][0]["content"]["parts"] if not p.get("thought"))
+    out = {}
+    for row in json.loads(text).get("items", []):
+        i, item = row.get("i"), row.get("item")
+        if isinstance(i, int) and 0 <= i < len(items) and isinstance(item, str) and item.strip():
+            out[items[i]["id"]] = " ".join(item.split())[:40]
+    return out
+
+
 def categorize(items: list[dict]) -> dict:
-    """Gemini where it's confident (>= 0.5), keyword rules for everything else."""
+    """Guess what was bought (Flash-Lite), then pick a category with that guess as a hint:
+    Gemini where it's confident (>= 0.5), keyword rules for everything else. Each step fails soft."""
     try:
-        ai = decide_categories(items)
+        guesses = guess_items(items)
+    except Exception as e:  # no key, network, odd response: just no item guesses
+        log.warning("Gemini item guess unavailable: %s", e)
+        guesses = {}
+    hinted = [
+        {"id": it["id"], "text": it["text"] + (f" (probably: {guesses[it['id']]})" if it["id"] in guesses else "")}
+        for it in items
+    ]
+    try:
+        ai = decide_categories(hinted)
     except Exception as e:  # no key, network, odd response shape: all degrade to rules
         log.warning("Gemini categorize unavailable, using rules: %s", e)
         ai = {}
     results = {}
-    for it in items:
+    for it in hinted:
         hit = ai.get(it["id"])
         if hit and hit["confidence"] >= 0.5:
             results[it["id"]] = {**hit, "source": "gemini"}
         else:
             category, confidence = rule_category(it["text"])
             results[it["id"]] = {"category": category, "confidence": confidence, "source": "rules"}
+        results[it["id"]]["item"] = guesses.get(it["id"])
     return results

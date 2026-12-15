@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -116,17 +115,17 @@ class _NavBar extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(40),
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
+        // ponytail: solid bar, no live blur. A 20-sigma BackdropFilter re-blurred the page under the bar on
+        // every scroll frame and dropped frames on mid-range phones; near-opaque looks the same for ~free.
+        child: RepaintBoundary(
+          child: Container(
               height: 72,
               padding: const EdgeInsets.symmetric(horizontal: 8),
               decoration: BoxDecoration(
-                color: cs.surface.withOpacity(.8),
+                color: cs.surface.withOpacity(.97),
                 borderRadius: BorderRadius.circular(40),
                 border: Border.all(color: cs.outline),
+                boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 16, offset: Offset(0, 6))],
               ),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 tab(0),
@@ -142,7 +141,6 @@ class _NavBar extends StatelessWidget {
               ]),
             ),
           ),
-        ),
       ),
     );
   }

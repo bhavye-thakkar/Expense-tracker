@@ -479,8 +479,9 @@ class ApiService {
     return (jsonDecode(_text(r)) as Map<String, dynamic>)['reply'] as String;
   }
 
-  /// items: {id: text} -> {id: (category, confidence, fromGemini)}.
-  Future<Map<String, ({String category, double confidence, bool fromGemini})>> categorize(
+  /// items: {id: text} -> {id: (category, confidence, fromGemini, item)}; item is Gemini's guess of
+  /// what was bought ("Padika"), or null.
+  Future<Map<String, ({String category, double confidence, bool fromGemini, String? item})>> categorize(
       Map<String, String> items) async {
     final r = await http
         .post(Uri.parse('$baseUrl/ai/categorize'),
@@ -495,6 +496,7 @@ class ApiService {
           category: v['category'] as String,
           confidence: (v['confidence'] as num).toDouble(),
           fromGemini: v['source'] == 'gemini',
+          item: v['item'] as String?,
         )));
   }
 

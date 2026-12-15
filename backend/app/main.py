@@ -283,7 +283,7 @@ def ai_chat(
     return {"reply": gemini.chat(system, [m.model_dump() for m in body.messages])}
 
 
-@app.post("/ai/categorize", response_model=schemas.CategorizeResponse)
+@app.post("/ai/categorize", response_model=schemas.CategorizeResponse, response_model_exclude_none=True)
 def ai_categorize(
     body: schemas.CategorizeRequest,
     current_user=Depends(get_current_user)

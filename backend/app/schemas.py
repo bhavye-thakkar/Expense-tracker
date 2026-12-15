@@ -167,6 +167,7 @@ class CategoryResult(BaseModel):
     category: str
     confidence: float
     source: Literal["gemini", "rules"]
+    item: Optional[str] = None  # Gemini's guess of what was bought ("Padika"); left out when there's none
 
 
 class CategorizeResponse(BaseModel):

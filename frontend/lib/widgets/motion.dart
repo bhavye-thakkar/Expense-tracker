@@ -54,13 +54,14 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     final t = _t;
     if (t == null) return widget.child; // reduced motion
-    return AnimatedBuilder(
-      animation: t,
-      builder: (_, child) => Opacity(
-        opacity: t.value,
-        child: Transform.translate(offset: Offset(0, widget.offset * (1 - t.value)), child: child),
+    // FadeTransition fades in the render layer (no rebuilds); only the small Transform rebuilds per frame.
+    return FadeTransition(
+      opacity: t,
+      child: AnimatedBuilder(
+        animation: t,
+        builder: (_, child) => Transform.translate(offset: Offset(0, widget.offset * (1 - t.value)), child: child),
+        child: widget.child,
       ),
-      child: widget.child,
     );
   }
 }

@@ -299,3 +299,72 @@ def test_chat_validation():
     bad_role = {"messages": [{"role": "system", "text": "hi"}]}
     assert client.post("/ai/chat", headers=headers, json=bad_role).status_code == 422
     assert client.post("/ai/chat", json={"messages": [{"role": "user", "text": "hi"}]}).status_code == 401
+
+
+# ---- item guess: "Rs 20 at Shree Pan Parlour" -> "Padika", then the category uses that hint ----
+
+def _route(monkeypatch, generate, decisions):
+    """requests.post fake that answers generateContent and Decisions calls differently; records bodies."""
+    seen = {}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        kind = "decisions" if url.endswith("/decisions") else "generate"
+        seen[kind] = json
+        resp = decisions if kind == "decisions" else generate
+        if isinstance(resp, Exception):
+            raise resp
+        return resp
+
+    monkeypatch.setattr(gemini.requests, "post", fake_post)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    return seen
+
+
+def _gen(text):
+    return FakeResp({"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}}]})
+
+
+def test_categorize_guesses_item_and_uses_it_as_hint(monkeypatch):
+    seen = _route(
+        monkeypatch,
+        _gen('{"items": [{"i": 0, "item": "Padika"}, {"i": 1, "item": null}]}'),
+        FakeResp({"answers": {"t0": {"choice": "food", "confidence": 0.9}, "t1": {"choice": "other", "confidence": 0.8}}}),
+    )
+    headers, _ = new_user()
+    r = client.post("/ai/categorize", headers=headers, json={"items": [
+        {"id": "a", "text": "Rs 20.00 at Shree Pan Parlour via UPI"},
+        {"id": "b", "text": "Rs 500.00 at Ramesh Kumar via UPI"},
+    ]})
+    assert r.status_code == 200, r.text
+    res = r.json()["results"]
+    assert res["a"] == {"category": "Food", "confidence": 0.9, "source": "gemini", "item": "Padika"}
+    assert "item" not in res["b"]  # no guess -> field left out, same shape as before
+    # only the short "amount at merchant via method" lines go to Gemini, and the guess becomes the hint
+    prompt = seen["generate"]["contents"][0]["parts"][0]["text"]
+    assert "0: Rs 20.00 at Shree Pan Parlour via UPI" in prompt
+    assert seen["generate"]["generationConfig"]["responseMimeType"] == "application/json"
+    assert seen["decisions"]["input"].startswith("#0: Rs 20.00 at Shree Pan Parlour via UPI (probably: Padika)")
+
+
+@pytest.mark.parametrize("generate", [
+    requests.ConnectionError("down"),
+    _gen("not json at all"),
+    _gen('{"items": [{"i": 99, "item": "Ghost"}, {"i": "0", "item": 5}]}'),  # out of range / wrong types
+])
+def test_categorize_item_guess_failure_is_harmless(monkeypatch, generate):
+    _route(monkeypatch, generate, FakeResp({"answers": {"t0": {"choice": "transportation", "confidence": 0.95}}}))
+    headers, _ = new_user()
+    r = client.post("/ai/categorize", headers=headers, json={"items": [{"id": "1", "text": "Rs 180 at Uber via UPI"}]})
+    assert r.status_code == 200, r.text
+    assert r.json()["results"]["1"] == {"category": "Transportation", "confidence": 0.95, "source": "gemini"}
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Rs 20 at Shree Pan Parlour", "Food"),
+    ("Rs 15 at Ramesh Tea Stall", "Food"),
+    ("Rs 40 (probably: Padika)", "Food"),
+    ("Rs 300 at Glow Beauty Parlour", "Others"),  # "parlour" alone isn't food
+])
+def test_rule_category_local_shops(text, expected):
+    assert gemini.rule_category(text)[0] == expected

@@ -45,10 +45,11 @@ class SmsImportScreen extends StatefulWidget {
 enum _Stage { checking, needPermission, scanning, sorting, review, importing }
 
 class _Row {
-  _Row(this.t, this.category, this.byGemini);
+  _Row(this.t, this.category, this.byGemini, this.item);
   final ParsedTransaction t;
   String category;
   bool byGemini;
+  final String? item; // what was probably bought ("Padika"), guessed from merchant + amount
   bool selected = true;
 }
 
@@ -107,7 +108,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
       return;
     }
     setState(() => _stage = _Stage.sorting);
-    Map<String, ({String category, double confidence, bool fromGemini})> cats = {};
+    Map<String, ({String category, double confidence, bool fromGemini, String? item})> cats = {};
     try {
       cats = await _api.categorize({for (final t in found) t.smsId: describe(t)});
       if (cats.values.every((c) => !c.fromGemini)) {
@@ -120,7 +121,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
     setState(() {
       _rows = [
         for (final t in found)
-          _Row(t, _normalize(cats[t.smsId]?.category), cats[t.smsId]?.fromGemini ?? false),
+          _Row(t, _normalize(cats[t.smsId]?.category), cats[t.smsId]?.fromGemini ?? false, cats[t.smsId]?.item),
       ];
       _stage = _Stage.review;
     });
@@ -142,7 +143,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
           date: r.t.date,
           category: r.category,
           amount: r.t.amount,
-          description: r.t.merchant,
+          description: r.item == null ? r.t.merchant : '${r.item} · ${r.t.merchant}',
           paymentMethod: r.t.paymentMethod,
         ));
       } catch (_) {
@@ -300,6 +301,11 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
                       const SizedBox(height: 2),
                       Text('${friendlyDate(r.t.date)} · ${r.t.paymentMethod}',
                           style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+                      if (r.item != null) ...[
+                        const SizedBox(height: 4),
+                        Text('Probably: ${r.item}',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                      ],
                       const SizedBox(height: 8),
                       PopupMenuButton<String>(
                         tooltip: 'Change category',

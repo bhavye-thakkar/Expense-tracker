@@ -236,13 +236,16 @@ class _Well extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
+    // RepaintBoundary: a chart's draw/hover animation repaints only the chart, not the whole page
+    return RepaintBoundary(
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: child,
       ),
-      child: child,
     );
   }
 }
@@ -493,6 +496,8 @@ class _LinePainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
+          ..strokeJoin = StrokeJoin.round // round corners: no spiky joins on steep segments
+          ..strokeCap = StrokeCap.round
           ..color = color);
     _dot(canvas, pts.last);
 
@@ -613,6 +618,8 @@ class _WavesPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = k == 0 ? 2 : 1
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round
             ..color = color.withOpacity(k == 0 ? 1 : (k == 1 ? .45 : .25)));
     }
 
@@ -991,8 +998,8 @@ class _RadarPainter extends CustomPainter {
     final v = values();
     if (v.length == n && n > 0) {
       final f = _Fourier(v), path = Path();
-      for (var j = 0; j <= 180; j++) {
-        final p = f.point(j / 180 * math.pi * 2, c, r);
+      for (var j = 0; j <= 360; j++) {
+        final p = f.point(j / 360 * math.pi * 2, c, r); // 360 steps: no visible facets on the curve
         j == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
       }
       canvas.drawPath(
