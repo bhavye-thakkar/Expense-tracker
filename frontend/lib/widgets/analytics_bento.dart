@@ -125,17 +125,30 @@ TextStyle _num(double size, Color color) => TextStyle(
       fontFeatures: const [ui.FontFeature.tabularFigures()],
     );
 
-/// smooth path through points (catmull-rom as cubic beziers)
-Path _smooth(List<Offset> p) {
+/// Smooth path through points left to right: monotone cubic (Steffen, like d3's curveMonotoneX). Unlike
+/// catmull-rom it never bends past its neighbours, so a running total can't dip below 0 before a big jump.
+@visibleForTesting
+Path smoothPath(List<Offset> p) {
   final path = Path();
   if (p.length < 2) return path;
-  Offset g(int i) => p[i.clamp(0, p.length - 1)];
+  final n = p.length;
+  double slope(int i) {
+    final h = p[i + 1].dx - p[i].dx;
+    return h == 0 ? 0 : (p[i + 1].dy - p[i].dy) / h;
+  }
+
+  final m = List<double>.generate(n, (i) {
+    if (i == 0) return slope(0);
+    if (i == n - 1) return slope(n - 2);
+    final s0 = slope(i - 1), s1 = slope(i), h0 = p[i].dx - p[i - 1].dx, h1 = p[i + 1].dx - p[i].dx;
+    if (s0 * s1 <= 0 || h0 + h1 == 0) return 0; // a peak, valley or flat spot: level tangent
+    final mid = (s0 * h1 + s1 * h0) / (h0 + h1);
+    return 2 * s0.sign * math.min(math.min(s0.abs(), s1.abs()), mid.abs() / 2);
+  });
   path.moveTo(p[0].dx, p[0].dy);
-  const k = 0.18;
-  for (var i = 0; i < p.length - 1; i++) {
-    final p0 = g(i - 1), p1 = g(i), p2 = g(i + 1), p3 = g(i + 2);
-    path.cubicTo(p1.dx + (p2.dx - p0.dx) * k, p1.dy + (p2.dy - p0.dy) * k, p2.dx - (p3.dx - p1.dx) * k,
-        p2.dy - (p3.dy - p1.dy) * k, p2.dx, p2.dy);
+  for (var i = 0; i < n - 1; i++) {
+    final d = (p[i + 1].dx - p[i].dx) / 3;
+    path.cubicTo(p[i].dx + d, p[i].dy + m[i] * d, p[i + 1].dx - d, p[i + 1].dy - m[i + 1] * d, p[i + 1].dx, p[i + 1].dy);
   }
   return path;
 }
@@ -477,7 +490,7 @@ class _LinePainter extends CustomPainter {
       tp.paint(canvas, Offset(size.width - 10 - tp.width, y - 5 - tp.height));
     }
 
-    final pts = geo.pts, line = _smooth(pts);
+    final pts = geo.pts, line = smoothPath(pts);
     final area = Path.from(line)
       ..lineTo(pts.last.dx, size.height)
       ..lineTo(pts.first.dx, size.height)
@@ -614,7 +627,7 @@ class _WavesPainter extends CustomPainter {
     void wave(List<double> a, double dir, int k, Color color) {
       final pts = [for (var i = 0; i < n; i++) Offset(x(i), mid + dir * (3 + a[i] / mx * amp * grow.value))];
       canvas.drawPath(
-          _smooth(pts),
+          smoothPath(pts),
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = k == 0 ? 2 : 1

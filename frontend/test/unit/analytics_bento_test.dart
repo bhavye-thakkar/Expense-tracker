@@ -63,6 +63,18 @@ Future<void> _pump(WidgetTester tester, Widget bento, Brightness b) async {
 }
 
 void main() {
+  test('smoothPath never bends past the points (no dip below 0 before a jump)', () {
+    // running total on screen (y grows down): flat at 0 (y=100), then a big payment, then flat again
+    final step = [for (final (x, y) in [(0, 100), (10, 100), (20, 100), (30, 10), (40, 5), (50, 5)]) Offset(x * 1.0, y * 1.0)];
+    final b = smoothPath(step).getBounds();
+    expect(b.bottom, lessThanOrEqualTo(100.001)); // catmull-rom went to ~116 here: the dip
+    expect(b.top, greaterThanOrEqualTo(4.999));
+    // up and down (the weekly waves): stays inside the lowest and highest point
+    final zig = [for (final (x, y) in [(0, 50), (10, 0), (20, 80), (30, 20), (40, 60)]) Offset(x * 1.0, y * 1.0)];
+    final z = smoothPath(zig).getBounds();
+    expect([z.top >= -0.001, z.bottom <= 80.001], [true, true]);
+  });
+
   test('squarify fills the box exactly, tiles stay inside', () {
     final rects = squarify([('a', 60), ('b', 25), ('c', 10), ('d', 5)], 0, 0, 300, 200);
     expect(rects.length, 4);
