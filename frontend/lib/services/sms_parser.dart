@@ -58,8 +58,9 @@ final List<(RegExp, bool)> _creditKeys = [
 
 final _vpa = _re(r'^([a-z0-9._-]+)@[a-z]+');
 const _vpaNoise = {'upi', 'pay', 'payment', 'payments', 'ok', 'merchant', 'mer', 'rzp', 'qr', 'ybl', 'ibl', 'axl'};
-final _stop = _re(r'\s+(?:on|ref|refno|upi|avl|avbl|available|bal|via|using|thru|through|if|not|call|from|dated?'
-    r'|txn|trxn|imps|neft|rtgs|with|is|has|was|for|by|credited|debited)\b|[(;:,\n]|\.(?:\s|$)|\s-');
+final _stop = _re(r'\s+(?:on|ref|refno|rrn|upi|avl|avbl|available|bal|via|using|thru|through|if|not|call|from|dated?'
+    r'|txn|trxn|imps|neft|rtgs|with|is|has|was|for|by|credited|debited)\b|[(;:,\n]|\.(?:\s|$)|\s-'
+    r'|\.\s*rrn\b'); // "MANGI LAL GADRI.RRN 5345..." (no space after the dot)
 final _badStart = _re(r'^(?:your|ur\b|a/c|ac\b|acct|account|card|the\b|date|xx|rs\b|inr|neft|imps|rtgs|upi\b|using|ref|you\b|self|mobile|\d)');
 
 const _senders = {
@@ -134,6 +135,8 @@ String _method(String lower, bool isDebit) {
   if (_re(r'\bupi\b|\bvpa\b|[a-z0-9._-]+@[a-z]{2,}(?![a-z.])').hasMatch(lower)) return 'UPI';
   if (lower.contains('debit card') || (isDebit && _re(r'\bcard\b').hasMatch(lower))) return 'Debit Card';
   if (_re(r'\b(?:neft|imps|rtgs)\b|net ?banking|internet banking').hasMatch(lower)) return 'Bank Transfer';
+  // An RRN (UPI reference number) with no IMPS/NEFT mention is a UPI payment ("...GADRI.RRN 5345...").
+  if (_re(r'\brrn\b').hasMatch(lower)) return 'UPI';
   return 'Others';
 }
 

@@ -59,6 +59,13 @@ const _positives = <(String, String, String, double, bool, String, String)>[
   ('No merchant falls back to sender', 'AD-HDFCBK',
       'INR 1,000.00 debited from A/c XX1234 on 16-12-24. Avl Bal INR 9,000.00',
       1000.0, true, 'HDFC Bank', 'Others'),
+  // Name glued to ".RRN <ref>" with no space: the RRN must not end up in the merchant, and means UPI.
+  ('UPI with NAME.RRN', 'AX-BOBTXN',
+      'Rs.50.00 debited from A/c XX1234 on 13-12-26 to MANGI LAL GADRI.RRN 534512345678. Not you? Call 18005700',
+      50.0, true, 'Mangi Lal Gadri', 'UPI'),
+  ('Pan parlour with .RRN:', 'AX-BOBTXN',
+      'Rs 20.00 debited from A/c XX1234 to CHAI KI PYALI PAN PARLOUR.RRN:534598761234 on 10-12-26',
+      20.0, true, 'Chai Ki Pyali Pan Parlour', 'UPI'),
 ];
 
 // (name, body) — none of these are completed money movements.

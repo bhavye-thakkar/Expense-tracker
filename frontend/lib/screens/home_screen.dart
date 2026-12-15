@@ -58,7 +58,13 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {/* title falls back to "Welcome" */}
   }
 
+  /// Adds new SMS payments (last 15 days) on its own and says what it added; the bar only shows
+  /// payments that couldn't be saved this time.
   Future<void> _checkSms() async {
+    final added = await autoImportSms();
+    if (added.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(smsAddedMessage(added))));
+    }
     final n = await pendingSmsCount();
     if (mounted) setState(() => _newSms = n);
   }
