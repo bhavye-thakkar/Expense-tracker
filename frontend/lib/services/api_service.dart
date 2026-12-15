@@ -13,6 +13,10 @@ class ApiService {
   ApiService._internal();
 
   // Phone builds: flutter build apk --dart-define=API_URL=http://<your-PC-LAN-IP>:8000
+  /// Response text as UTF-8. JSON is always UTF-8, but package:http falls back to Latin-1 when the
+  /// server's Content-Type has no charset, which turned emoji and ₹ into "ð..." boxes.
+  static String _text(http.Response r) => utf8.decode(r.bodyBytes, allowMalformed: true);
+
   /// Bumped after any expense is created or deleted; screens listen and reload.
   static final changes = ValueNotifier<int>(0);
 
@@ -72,12 +76,12 @@ class ApiService {
       );
 
       print('Signup response status: ${response.statusCode}');
-      print('Signup response body: ${response.body}');
+      print('Signup response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
         return await login(email, password);
       } else {
-        throw Exception('Signup failed: ${response.body}');
+        throw Exception('Signup failed: ${_text(response)}');
       }
     } catch (e) {
       print('Signup error: $e');
@@ -98,10 +102,10 @@ class ApiService {
       );
 
       print('Login response status: ${response.statusCode}');
-      print('Login response body: ${response.body}');
+      print('Login response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
-        final data = json.decode(response.body);
+        final data = json.decode(_text(response));
         await _persistToken(data['access_token'], data['token_type']);
         return true;
       }
@@ -125,16 +129,18 @@ class ApiService {
         throw Exception('Not authenticated');
       }
 
+      // The API pages at 100 by default; the dashboard needs every expense.
+      // ponytail: one big page, add real paging if a user ever passes ~10k expenses.
       final response = await http.get(
-        Uri.parse('$baseUrl/expenses/'),
+        Uri.parse('$baseUrl/expenses/?limit=10000'),
         headers: _headers,
       );
 
       print('Get expenses response status: ${response.statusCode}');
-      print('Get expenses response body: ${response.body}');
+      print('Get expenses response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
-        List<dynamic> data = json.decode(response.body);
+        List<dynamic> data = json.decode(_text(response));
         return data.map((json) => Expense.fromJson(json)).toList();
       } else if (response.statusCode == 401) {
         await _clearToken();
@@ -165,16 +171,16 @@ class ApiService {
       );
 
       print('Create expense response status: ${response.statusCode}');
-      print('Create expense response body: ${response.body}');
+      print('Create expense response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
         changes.value++;
-        return Expense.fromJson(json.decode(response.body));
+        return Expense.fromJson(json.decode(_text(response)));
       } else if (response.statusCode == 401) {
         await _clearToken();
         throw Exception('Unauthorized. Please log in again.');
       } else {
-        throw Exception('Failed to create expense. Status: ${response.statusCode}, Body: ${response.body}');
+        throw Exception('Failed to create expense. Status: ${response.statusCode}, Body: ${_text(response)}');
       }
     } catch (e) {
       print('Create expense error: $e');
@@ -197,7 +203,7 @@ class ApiService {
       );
 
       print('Delete expense response status: ${response.statusCode}');
-      print('Delete expense response body: ${response.body}');
+      print('Delete expense response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
         changes.value++;
@@ -233,10 +239,10 @@ class ApiService {
       );
 
       print('Update expense response status: ${response.statusCode}');
-      print('Update expense response body: ${response.body}');
+      print('Update expense response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
-        return Expense.fromJson(json.decode(response.body));
+        return Expense.fromJson(json.decode(_text(response)));
       } else if (response.statusCode == 401) {
         await _clearToken();
         throw Exception('Unauthorized. Please log in again.');
@@ -264,10 +270,10 @@ class ApiService {
       );
 
       print('Get statistics response status: ${response.statusCode}');
-      print('Get statistics response body: ${response.body}');
+      print('Get statistics response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
-        return json.decode(response.body);
+        return json.decode(_text(response));
       } else if (response.statusCode == 401) {
         await _clearToken();
         throw Exception('Unauthorized. Please log in again.');
@@ -292,9 +298,9 @@ class ApiService {
     );
 
     if (response.statusCode == 200) {
-      return Group.fromJson(jsonDecode(response.body));
+      return Group.fromJson(jsonDecode(_text(response)));
     } else {
-      throw Exception('Failed to create group: ${response.body}');
+      throw Exception('Failed to create group: ${_text(response)}');
     }
   }
 
@@ -306,7 +312,7 @@ class ApiService {
     );
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to join group: ${response.body}');
+      throw Exception('Failed to join group: ${_text(response)}');
     }
   }
 
@@ -318,10 +324,10 @@ class ApiService {
     );
 
     if (response.statusCode == 200) {
-      List<dynamic> data = jsonDecode(response.body);
+      List<dynamic> data = jsonDecode(_text(response));
       return data.map((e) => Group.fromJson(e)).toList();
     } else {
-      throw Exception('Failed to load groups: ${response.body}');
+      throw Exception('Failed to load groups: ${_text(response)}');
     }
   }
 
@@ -333,10 +339,10 @@ class ApiService {
     );
 
     if (response.statusCode == 200) {
-      List<dynamic> data = jsonDecode(response.body);
+      List<dynamic> data = jsonDecode(_text(response));
       return data.map((e) => Group.fromJson(e)).toList();
     } else {
-      throw Exception('Failed to search groups: ${response.body}');
+      throw Exception('Failed to search groups: ${_text(response)}');
     }
   }
 
@@ -348,10 +354,10 @@ class ApiService {
     );
 
     if (response.statusCode == 200) {
-      List<dynamic> data = jsonDecode(response.body);
+      List<dynamic> data = jsonDecode(_text(response));
       return data.map((e) => GroupExpense.fromJson(e)).toList();
     } else {
-      throw Exception('Failed to load group expenses: ${response.body}');
+      throw Exception('Failed to load group expenses: ${_text(response)}');
     }
   }
 
@@ -380,12 +386,12 @@ class ApiService {
       );
 
       print('Create group expense response status: ${response.statusCode}');
-      print('Create group expense response body: ${response.body}');
+      print('Create group expense response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
-        return GroupExpense.fromJson(jsonDecode(response.body));
+        return GroupExpense.fromJson(jsonDecode(_text(response)));
       } else {
-        throw Exception('Failed to create group expense: ${response.body}');
+        throw Exception('Failed to create group expense: ${_text(response)}');
       }
     } catch (e) {
       print('Create group expense error: $e');
@@ -401,7 +407,7 @@ class ApiService {
     );
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to delete group expense: ${response.body}');
+      throw Exception('Failed to delete group expense: ${_text(response)}');
     }
   }
 
@@ -413,17 +419,17 @@ class ApiService {
       );
 
       print('Get group members response status: ${response.statusCode}');
-      print('Get group members response body: ${response.body}');
+      print('Get group members response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
-        List<dynamic> data = jsonDecode(response.body);
+        List<dynamic> data = jsonDecode(_text(response));
         return data.map((e) => GroupMember.fromJson(e)).toList();
       } else if (response.statusCode == 404) {
         // Return empty list instead of throwing error if group not found
         print('Group not found or no members');
         return [];
       } else {
-        throw Exception('Failed to load group members: ${response.body}');
+        throw Exception('Failed to load group members: ${_text(response)}');
       }
     } catch (e) {
       print('Get group members error: $e');
@@ -437,30 +443,30 @@ class ApiService {
 
   Future<Map<String, dynamic>> getMe() async {
     final r = await http.get(Uri.parse('$baseUrl/users/me'), headers: _headers);
-    if (r.statusCode != 200) throw Exception('Failed to load profile: ${r.body}');
-    return me = jsonDecode(r.body) as Map<String, dynamic>;
+    if (r.statusCode != 200) throw Exception('Failed to load profile: ${_text(r)}');
+    return me = jsonDecode(_text(r)) as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> updateMe(String fullName) async {
     final r = await http.patch(Uri.parse('$baseUrl/users/me'),
         headers: _headers, body: jsonEncode({'full_name': fullName}));
-    if (r.statusCode != 200) throw Exception('Failed to update profile: ${r.body}');
-    return me = jsonDecode(r.body) as Map<String, dynamic>;
+    if (r.statusCode != 200) throw Exception('Failed to update profile: ${_text(r)}');
+    return me = jsonDecode(_text(r)) as Map<String, dynamic>;
   }
 
   // ---- group members ----
   Future<GroupMember> addGroupMember(int groupId, String email) async {
     final r = await http.post(Uri.parse('$baseUrl/groups/$groupId/members'),
         headers: _headers, body: jsonEncode({'email': email}));
-    if (r.statusCode != 200) throw Exception(_detail(r.body, 'Could not add member'));
-    return GroupMember.fromJson(jsonDecode(r.body));
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not add member'));
+    return GroupMember.fromJson(jsonDecode(_text(r)));
   }
 
   /// Per member: id, full_name, email, paid, share, balance (paid - share).
   Future<List<Map<String, dynamic>>> getGroupSummary(int groupId) async {
     final r = await http.get(Uri.parse('$baseUrl/groups/$groupId/summary'), headers: _headers);
-    if (r.statusCode != 200) throw Exception(_detail(r.body, 'Could not load group summary'));
-    return (jsonDecode(r.body) as List).cast<Map<String, dynamic>>();
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not load group summary'));
+    return (jsonDecode(_text(r)) as List).cast<Map<String, dynamic>>();
   }
 
   // ---- Gemini (server keeps the API key) ----
@@ -469,8 +475,8 @@ class ApiService {
     final r = await http
         .post(Uri.parse('$baseUrl/ai/chat'), headers: _headers, body: jsonEncode({'messages': messages}))
         .timeout(const Duration(seconds: 60));
-    if (r.statusCode != 200) throw Exception(_detail(r.body, 'AI is taking a nap'));
-    return (jsonDecode(r.body) as Map<String, dynamic>)['reply'] as String;
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'AI is taking a nap'));
+    return (jsonDecode(_text(r)) as Map<String, dynamic>)['reply'] as String;
   }
 
   /// items: {id: text} -> {id: (category, confidence, fromGemini)}.
@@ -483,8 +489,8 @@ class ApiService {
               'items': [for (final e in items.entries) {'id': e.key, 'text': e.value}]
             }))
         .timeout(const Duration(seconds: 45));
-    if (r.statusCode != 200) throw Exception(_detail(r.body, 'Could not categorize'));
-    final results = (jsonDecode(r.body) as Map<String, dynamic>)['results'] as Map<String, dynamic>;
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not categorize'));
+    final results = (jsonDecode(_text(r)) as Map<String, dynamic>)['results'] as Map<String, dynamic>;
     return results.map((id, v) => MapEntry(id, (
           category: v['category'] as String,
           confidence: (v['confidence'] as num).toDouble(),

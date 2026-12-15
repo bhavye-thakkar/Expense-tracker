@@ -4,11 +4,11 @@ import '../models/expense.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
-import '../widgets/ai_chat_widget.dart';
 import 'app_shell.dart';
 import 'login_screen.dart';
 import 'sms_import_screen.dart';
 
+/// "Your profile", laid out as WristCraft's: identity block, stat blocks, setting blocks.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({Key? key}) : super(key: key);
 
@@ -60,11 +60,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('What should we call you?'),
+        title: const Text('Your name'),
         content: TextField(controller: c, autofocus: true, textCapitalization: TextCapitalization.words),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Save')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Save')),
         ],
       ),
     );
@@ -73,7 +73,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await _api.updateMe(name);
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Nice to meet you, $name 🤝')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Name updated')));
       }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
@@ -85,10 +85,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Log out?'),
-        content: const Text("Your data stays safe on the server. See you soon 👋"),
+        content: const Text('Your expenses stay on the server.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
         ],
       ),
     );
@@ -117,151 +117,156 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final month = _expenses
         .where((e) => e.date.year == now.year && e.date.month == now.month)
         .fold(0.0, (s, e) => s + e.amount);
+    const gap = SizedBox(height: 12);
+    Widget pair(Widget a, Widget b) => IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: a),
+            const SizedBox(width: 12),
+            Expanded(child: b),
+          ]),
+        );
+    Widget title(String t) => Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -.3));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          padding: EdgeInsets.fromLTRB(20, 4, 20, 28 + MediaQuery.of(context).padding.bottom),
-          children: [
-            // identity
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          color: cs.onSurface,
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.of(context).padding.bottom),
+            children: [
+              const PageTitle('Your profile', under: 'Synced to your Spendscape account'),
+              const SizedBox(height: 20),
+              // identity, like WristCraft's "On your watch" block with its white inner tile
+              Block(
+                color: blockIndigo,
+                onTap: _editName,
                 child: Row(children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(colors: [brandGreen, brandGreenDeep]),
-                    ),
-                    child: Text(name.isEmpty ? '🙂' : name[0].toUpperCase(),
-                        style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w800)),
-                  ),
-                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(name.isEmpty ? 'Loading…' : name,
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                      Row(children: [
+                        const IconRing(Icons.person_outline_rounded),
+                        const SizedBox(width: 12),
+                        title('Signed in'),
+                      ]),
+                      const SizedBox(height: 28),
+                      Text(name.isEmpty ? 'Add your name' : name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -.8, height: 1.1)),
+                      const SizedBox(height: 4),
+                      Text(email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(.75))),
                       const SizedBox(height: 2),
-                      Text(email, style: TextStyle(color: cs.onSurfaceVariant)),
+                      Text('Tap to edit name', style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.75))),
                     ]),
                   ),
-                  IconButton(onPressed: _editName, icon: const Icon(Icons.edit_rounded), tooltip: 'Edit name'),
+                  const SizedBox(width: 12),
+                  Container(
+                    width: 96,
+                    height: 112,
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      FittedBox(
+                        child: Text('${_expenses.length}',
+                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: blockBlack)),
+                      ),
+                      const Text('Expenses', style: TextStyle(fontSize: 13, color: Color(0xFF6E6E6E))),
+                    ]),
+                  ),
                 ]),
               ),
-            ),
-            const SizedBox(height: 12),
-            // stats
-            Row(children: [
-              _stat('This month', money(month, decimals: 0), '💸'),
-              const SizedBox(width: 10),
-              _stat('Expenses', '${_expenses.length}', '🧾'),
-              const SizedBox(width: 10),
-              _stat('Groups', '$_groups', '👥'),
-            ]),
-            const SizedBox(height: 22),
-            _section('Vibes'),
-            Card(
-              child: Column(children: [
-                ValueListenableBuilder<ThemeMode>(
-                  valueListenable: Prefs.themeMode,
-                  builder: (_, mode, __) => ListTile(
-                    leading: const Text('🌓', style: TextStyle(fontSize: 22)),
-                    title: const Text('Theme'),
-                    subtitle: SegmentedButton<ThemeMode>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: ThemeMode.system, label: Text('Auto')),
-                        ButtonSegment(value: ThemeMode.light, label: Text('Light')),
-                        ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
-                      ],
-                      selected: {mode},
-                      onSelectionChanged: (s) {
-                        HapticFeedback.selectionClick();
-                        Prefs.setThemeMode(s.first);
-                      },
-                    ),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Text('💱', style: TextStyle(fontSize: 22)),
-                  title: const Text('Currency'),
-                  subtitle: Wrap(spacing: 8, children: [
-                    for (final c in Prefs.currencies)
-                      ChoiceChip(
-                        label: Text(c),
-                        selected: Prefs.currency.value == c,
-                        onSelected: (_) => Prefs.setCurrency(c),
-                      ),
+              gap,
+              pair(
+                Block(
+                  color: blockLime,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    title('This month'),
+                    const SizedBox(height: 16),
+                    LabelValue('Spent', money(month, decimals: 0), icon: Icons.payments_outlined),
                   ]),
                 ),
-              ]),
-            ),
-            const SizedBox(height: 22),
-            _section('Smart stuff'),
-            Card(
-              child: Column(children: [
-                ListTile(
-                  leading: const Text('📩', style: TextStyle(fontSize: 22)),
-                  title: const Text('Import from SMS'),
-                  subtitle: const Text('Find bank & UPI payments and auto-categorize them'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsImportScreen())),
+                Block(
+                  color: blockForest,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    title('Groups'),
+                    const SizedBox(height: 16),
+                    LabelValue('Joined', '$_groups', icon: Icons.groups_outlined),
+                  ]),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Text('✨', style: TextStyle(fontSize: 22)),
-                  title: const Text('Ask AI'),
-                  subtitle: const Text('Gemini-powered money buddy'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiChatPage())),
-                ),
-              ]),
-            ),
-            const SizedBox(height: 22),
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.logout_rounded, color: Colors.red.shade400),
-                title: Text('Log out', style: TextStyle(color: Colors.red.shade400, fontWeight: FontWeight.w700)),
-                onTap: _logout,
               ),
-            ),
-            const SizedBox(height: 18),
-            Center(
-              child: Text('Spendscape · made with 💚', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
-            ),
-          ],
+              gap,
+              Block(
+                color: blockPeriwinkle,
+                child: ValueListenableBuilder<ThemeMode>(
+                  valueListenable: Prefs.themeMode,
+                  builder: (_, mode, __) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [const IconRing(Icons.contrast_rounded), const SizedBox(width: 12), title('Appearance')]),
+                    const SizedBox(height: 16),
+                    Pills(
+                      items: const ['Auto', 'Light', 'Dark'],
+                      value: mode.index,
+                      onChanged: (i) {
+                        HapticFeedback.selectionClick();
+                        Prefs.setThemeMode(ThemeMode.values[i]);
+                      },
+                    ),
+                  ]),
+                ),
+              ),
+              gap,
+              Block(
+                color: blockSalmon,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [const IconRing(Icons.currency_exchange_rounded), const SizedBox(width: 12), title('Currency')]),
+                  const SizedBox(height: 16),
+                  Pills(
+                    items: Prefs.currencies,
+                    value: Prefs.currencies.indexOf(Prefs.currency.value),
+                    onChanged: (i) {
+                      HapticFeedback.selectionClick();
+                      Prefs.setCurrency(Prefs.currencies[i]);
+                    },
+                  ),
+                ]),
+              ),
+              gap,
+              Block(
+                color: blockAmber,
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsImportScreen())),
+                child: Row(children: [
+                  const IconRing(Icons.sms_outlined),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      title('Import from SMS'),
+                      const SizedBox(height: 2),
+                      const Text('Bank and UPI payments, sorted by category', style: TextStyle(fontSize: 13)),
+                    ]),
+                  ),
+                  const Icon(Icons.north_east_rounded),
+                ]),
+              ),
+              gap,
+              Block(
+                color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF262626) : blockBlack,
+                onTap: _logout,
+                child: Row(children: [
+                  const IconRing(Icons.logout_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(child: title('Log out')),
+                ]),
+              ),
+              const SizedBox(height: 20),
+              Center(child: Text('Spendscape', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12))),
+            ],
+          ),
         ),
       ),
     );
   }
-
-  Widget _section(String t) => Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text(t, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-      );
-
-  Widget _stat(String label, String value, String emoji) => Expanded(
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-            child: Column(children: [
-              Text(emoji, style: const TextStyle(fontSize: 20)),
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(value, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-              ),
-              const SizedBox(height: 2),
-              Text(label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
-            ]),
-          ),
-        ),
-      );
 }

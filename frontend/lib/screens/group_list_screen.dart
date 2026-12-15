@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart'; // Add this line
+import 'package:intl/intl.dart';
 import '../models/group.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
 import 'create_group_screen.dart';
 import 'join_group_screen.dart';
 import 'group_detail_screen.dart';
@@ -28,13 +29,13 @@ class _GroupListScreenState extends State<GroupListScreen> {
     setState(() => _isLoading = true);
     try {
       final groups = await _apiService.getUserGroups();
-      setState(() => _groups = groups);
+      if (mounted) setState(() => _groups = groups);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error loading groups: $e')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not load groups: $e')));
+      }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -69,56 +70,79 @@ class _GroupListScreenState extends State<GroupListScreen> {
     );
   }
 
-  Widget _buildGroupList() {
-    if (_groups.isEmpty) {
-      return const Center(child: Text('You are not a member of any groups.'));
-    }
-
-    return ListView.builder(
-      itemCount: _groups.length,
-      itemBuilder: (context, index) {
-        final group = _groups[index];
-        return ListTile(
-          title: Text(group.name),
-          subtitle: Text('Created on ${DateFormat('MMM dd, yyyy').format(group.createdAt)}'),
-          onTap: () => _navigateToGroupDetail(group),
-        );
-      },
-    );
-  }
+  static const _colors = [blockIndigo, blockForest, blockSalmon, blockPeriwinkle, blockAmber, blockLavender, blockLime];
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget action(Color color, IconData icon, String title, String sub, VoidCallback onTap) => Expanded(
+          child: Block(
+            color: color,
+            onTap: onTap,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              IconRing(icon),
+              const SizedBox(height: 24),
+              Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+              const SizedBox(height: 2),
+              Text(sub, style: TextStyle(fontSize: 13, color: inkOn(color).withOpacity(.75))),
+            ]),
+          ),
+        );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Your Groups'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadGroups,
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          color: cs.onSurface,
+          onRefresh: _loadGroups,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + MediaQuery.of(context).padding.bottom),
+            children: [
+              const PageTitle('Groups', under: 'Split costs with friends'),
+              const SizedBox(height: 20),
+              IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  action(blockLime, Icons.group_add_outlined, 'New group', 'Start one, invite people',
+                      _navigateToCreateGroup),
+                  const SizedBox(width: 12),
+                  action(blockPeriwinkle, Icons.search_rounded, 'Join a group', 'Find one by name', _navigateToJoinGroup),
+                ]),
+              ),
+              const SizedBox(height: 28),
+              Text('Your groups', style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 12),
+              if (_isLoading)
+                const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
+              else if (_groups.isEmpty)
+                Text('You are not in any group yet.', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant))
+              else
+                for (var i = 0; i < _groups.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Block(
+                      color: _colors[i % _colors.length],
+                      onTap: () => _navigateToGroupDetail(_groups[i]),
+                      child: Row(children: [
+                        const IconRing(Icons.groups_outlined),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(_groups[i].name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+                            const SizedBox(height: 2),
+                            Text('Created ${DateFormat('d MMM yyyy').format(_groups[i].createdAt)}',
+                                style: TextStyle(fontSize: 13, color: inkOn(_colors[i % _colors.length]).withOpacity(.75))),
+                          ]),
+                        ),
+                        const Icon(Icons.north_east_rounded),
+                      ]),
+                    ),
+                  ),
+            ],
           ),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : _buildGroupList(),
-      floatingActionButton: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          FloatingActionButton(
-            onPressed: _navigateToCreateGroup,
-            heroTag: 'createGroup',
-            tooltip: 'Create Group',
-            child: const Icon(Icons.group_add),
-          ),
-          const SizedBox(height: 16),
-          FloatingActionButton(
-            onPressed: _navigateToJoinGroup,
-            heroTag: 'joinGroup',
-            tooltip: 'Join Group',
-            child: const Icon(Icons.group),
-          ),
-        ],
+        ),
       ),
     );
   }

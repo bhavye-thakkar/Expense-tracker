@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
-import '../widgets/ai_chat_widget.dart';
+import '../widgets/analytics_bento.dart';
 import 'app_shell.dart';
 import 'sms_import_screen.dart';
 
+/// Home: greeting, SMS nudge, the analytics bento over every expense, then the expense list.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({Key? key, this.onOpenTab}) : super(key: key);
 
-  /// Lets the quick actions jump to another tab of the shell.
+  /// Lets the header buttons jump to another tab of the shell.
   final ValueChanged<int>? onOpenTab;
 
   @override
@@ -53,7 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       await _apiService.getMe();
       if (mounted) setState(() {});
-    } catch (_) {/* greeting falls back to "there" */}
+    } catch (_) {/* title falls back to "Welcome" */}
   }
 
   Future<void> _checkSms() async {
@@ -77,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (e.toString().contains('Unauthorized')) {
           _navigateToLogin();
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error loading expenses: $e')));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not load expenses: $e')));
         }
       }
     } finally {
@@ -113,11 +115,11 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       await _apiService.deleteExpense(expense.id!);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gone 🗑️ Expense deleted')));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Expense deleted')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error deleting expense: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete expense: $e')));
       }
       _loadExpenses();
     }
@@ -125,23 +127,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String get _greeting {
     final h = DateTime.now().hour;
-    if (h < 12) return 'Good morning ☀️';
-    if (h < 17) return 'Good afternoon 🌤️';
-    return 'Good evening 🌙';
+    if (h < 12) return 'Good morning,';
+    if (h < 17) return 'Good afternoon,';
+    return 'Good evening,';
   }
 
   String get _firstName {
     final n = (_apiService.me?['full_name'] as String?)?.trim() ?? '';
-    return n.isEmpty ? 'there' : n.split(' ').first;
+    return n.isEmpty ? '' : n.split(' ').first;
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final bottom = MediaQuery.of(context).padding.bottom;
+    final now = DateTime.now();
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
+          color: cs.onSurface,
           onRefresh: () async {
             await _loadExpenses();
             await _checkSms();
@@ -150,45 +155,68 @@ class _HomeScreenState extends State<HomeScreen> {
             physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
             slivers: [
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 sliver: SliverList.list(children: [
-                  _header(cs),
-                  const SizedBox(height: 18),
-                  _HeroCard(expenses: _expenses),
-                  const SizedBox(height: 18),
-                  _quickActions(),
-                  if (_newSms > 0) ...[const SizedBox(height: 14), _smsBanner(cs)],
-                  const SizedBox(height: 24),
-                  Row(children: [
-                    Text('Recent', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                    const Spacer(),
-                    if (_expenses.isNotEmpty)
-                      TextButton(onPressed: () => widget.onOpenTab?.call(1), child: const Text('See insights →')),
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    RoundButton(
+                      icon: Icons.sms_outlined,
+                      label: 'Payments found in SMS',
+                      badge: _newSms,
+                      fill: cs.surfaceContainerHighest,
+                      onTap: _openSms,
+                    ),
+                    const SizedBox(width: 12),
+                    RoundButton(
+                      icon: Icons.person_rounded,
+                      label: 'Profile',
+                      fill: blockPeach,
+                      onTap: () => widget.onOpenTab?.call(3),
+                    ),
                   ]),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 16),
+                  PageTitle(_firstName.isEmpty ? 'Welcome' : _firstName, over: _greeting),
+                  const SizedBox(height: 20),
+                  if (_newSms > 0) ...[_smsBar(cs), const SizedBox(height: 12)],
                 ]),
               ),
               if (_isLoading)
                 const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
               else if (_expenses.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom), child: _empty(cs)),
-                )
-              else
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(context).padding.bottom),
-                  sliver: SliverList.builder(
-                    itemCount: _expenses.length,
-                    itemBuilder: (context, i) => _FadeIn(
-                      index: i,
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _expenseTile(_expenses[i], cs),
-                      ),
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + bottom),
+                  sliver: SliverToBoxAdapter(child: _empty()),
+                )
+              else ...[
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  sliver: SliverToBoxAdapter(
+                    child: AnalyticsBento(
+                      headline: _spending(_expenses, now),
+                      waves: _activity(_expenses, now),
+                      categories: _categories(_expenses, now),
+                      seasonality: _seasonality(_expenses, now),
+                      initialPeriod: 1, // Month
                     ),
                   ),
                 ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
+                  sliver: SliverToBoxAdapter(
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Expanded(child: Text('Recent', style: Theme.of(context).textTheme.headlineSmall)),
+                      Text('${_expenses.length} ${_expenses.length == 1 ? 'expense' : 'expenses'}',
+                          style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
+                    ]),
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + bottom),
+                  sliver: SliverList.builder(
+                    itemCount: _expenses.length,
+                    itemBuilder: (context, i) => _expenseRow(_expenses[i], cs),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -196,224 +224,249 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _header(ColorScheme cs) => Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_greeting, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14)),
-            const SizedBox(height: 2),
-            Text('Hey $_firstName 👋',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
-          ]),
-        ),
-        GestureDetector(
-          onTap: () => widget.onOpenTab?.call(3),
-          child: CircleAvatar(
-            radius: 22,
-            backgroundColor: cs.primaryContainer,
-            child: Text(_firstName == 'there' ? '🙂' : _firstName[0].toUpperCase(),
-                style: TextStyle(fontWeight: FontWeight.w800, color: cs.onPrimaryContainer, fontSize: 18)),
-          ),
-        ),
-      ]);
-
-  Widget _quickActions() {
-    Widget action(String emoji, String label, VoidCallback onTap) => Expanded(
-          child: Card(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(22),
-              onTap: () {
-                HapticFeedback.selectionClick();
-                onTap();
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Column(children: [
-                  Text(emoji, style: const TextStyle(fontSize: 24)),
-                  const SizedBox(height: 6),
-                  Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
-                ]),
-              ),
-            ),
-          ),
-        );
-    return Row(children: [
-      action('➕', 'Add', _showAddExpenseScreen),
-      const SizedBox(width: 10),
-      action('📩', 'SMS', _openSms),
-      const SizedBox(width: 10),
-      action('✨', 'Ask AI', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiChatPage()))),
-      const SizedBox(width: 10),
-      action('👥', 'Split', () => widget.onOpenTab?.call(2)),
-    ]);
-  }
-
-  Widget _smsBanner(ColorScheme cs) => Material(
-        color: cs.primaryContainer,
-        borderRadius: BorderRadius.circular(20),
+  /// Gray pill like WristCraft's "Connecting to your watch" bar.
+  Widget _smsBar(ColorScheme cs) => Material(
+        color: cs.surfaceContainerHighest,
+        shape: const StadiumBorder(),
         child: InkWell(
-          borderRadius: BorderRadius.circular(20),
+          customBorder: const StadiumBorder(),
           onTap: _openSms,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
             child: Row(children: [
-              const Text('📩', style: TextStyle(fontSize: 26)),
+              const Icon(Icons.sms_outlined, size: 22),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  '$_newSms new ${_newSms == 1 ? 'payment' : 'payments'} spotted in your SMS',
-                  style: TextStyle(fontWeight: FontWeight.w700, color: cs.onPrimaryContainer),
-                ),
+                child: Text('$_newSms new ${_newSms == 1 ? 'payment' : 'payments'} found in your SMS',
+                    style: const TextStyle(fontSize: 15)),
               ),
-              Text('Review', style: TextStyle(fontWeight: FontWeight.w800, color: cs.primary)),
+              const Text('Review', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             ]),
           ),
         ),
       );
 
-  Widget _empty(ColorScheme cs) => Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          const Text('🐷', style: TextStyle(fontSize: 56)),
-          const SizedBox(height: 12),
-          Text('No expenses yet', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+  Widget _empty() => Block(
+        color: blockIndigo,
+        padding: const EdgeInsets.all(24),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const IconRing(Icons.receipt_long_outlined),
+          const SizedBox(height: 40),
+          const Text('No expenses yet', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.8)),
           const SizedBox(height: 6),
-          Text('Add one, or let us pull them from your bank SMS.',
-              textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 18),
-          ElevatedButton.icon(
-            onPressed: _showAddExpenseScreen,
-            icon: const Icon(Icons.add),
-            label: const Text('Add Your First Expense'),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(onPressed: _openSms, icon: const Text('📩'), label: const Text('Import from SMS')),
+          Text('Add one by hand, or import the payments your bank texts you.',
+              style: TextStyle(fontSize: 15, color: Colors.white.withOpacity(.8))),
+          const SizedBox(height: 24),
+          Wrap(spacing: 12, runSpacing: 12, children: [
+            FilledButton(onPressed: _showAddExpenseScreen, child: const Text('Add expense')),
+            OutlinedButton(
+              onPressed: _openSms,
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white, side: BorderSide(color: Colors.white.withOpacity(.4))),
+              child: const Text('Import from SMS'),
+            ),
+          ]),
         ]),
       );
 
-  Widget _expenseTile(Expense expense, ColorScheme cs) {
+  Widget _expenseRow(Expense expense, ColorScheme cs) {
     final title = expense.description.isNotEmpty ? expense.description : expense.category;
+    final color = colorFor(expense.category);
     return Dismissible(
       key: Key(expense.id.toString()),
       direction: DismissDirection.endToStart,
       background: Container(
         alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 22),
-        decoration: BoxDecoration(color: Colors.red.shade400, borderRadius: BorderRadius.circular(22)),
-        child: const Icon(Icons.delete_rounded, color: Colors.white),
+        padding: const EdgeInsets.only(right: 24),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        decoration: BoxDecoration(color: const Color(0xFFE5484D), borderRadius: BorderRadius.circular(24)),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
       ),
       onDismissed: (_) {
         setState(() => _expenses.remove(expense));
         if (expense.id != null) _deleteExpense(expense);
       },
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(children: [
-            Container(
-              width: 46,
-              height: 46,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(15)),
-              child: Text(emojiFor(expense.category), style: const TextStyle(fontSize: 22)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                const SizedBox(height: 3),
-                Text('${expense.category} · ${friendlyDate(expense.date)} · ${expense.paymentMethod}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
-              ]),
-            ),
-            const SizedBox(width: 8),
-            Text('-${money(expense.amount)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-/// Green gradient card: this month's spend, change vs last month, and today.
-class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.expenses});
-  final List<Expense> expenses;
-
-  @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    double sum(bool Function(DateTime) f) => expenses.where((e) => f(e.date)).fold(0.0, (s, e) => s + e.amount);
-    final month = sum((d) => d.year == now.year && d.month == now.month);
-    final lm = DateTime(now.year, now.month - 1);
-    final lastMonth = sum((d) => d.year == lm.year && d.month == lm.month);
-    final today = sum((d) => d.year == now.year && d.month == now.month && d.day == now.day);
-    final pct = lastMonth == 0 ? null : (month - lastMonth) / lastMonth * 100;
-
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [brandGreen, brandGreenDeep],
-        ),
-        boxShadow: [BoxShadow(color: brandGreen.withOpacity(.35), blurRadius: 24, offset: const Offset(0, 10))],
-      ),
-      child: Stack(children: [
-        Positioned(
-          right: -8,
-          top: -6,
-          child: Opacity(opacity: .16, child: Icon(Icons.savings_rounded, size: 110, color: Colors.white)),
-        ),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Spent this month', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: month),
-            duration: const Duration(milliseconds: 900),
-            curve: Curves.easeOutCubic,
-            builder: (_, v, __) => FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(money(v),
-                  style: const TextStyle(color: Colors.white, fontSize: 38, fontWeight: FontWeight.w800, letterSpacing: -1)),
-            ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            child: Icon(iconFor(expense.category), size: 22, color: inkOn(color)),
           ),
-          const SizedBox(height: 14),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            _pill(pct == null
-                ? '✨ First month tracked'
-                : '${pct > 0 ? '📈' : '📉'} ${pct.abs().toStringAsFixed(0)}% ${pct > 0 ? 'more' : 'less'} than last month'),
-            _pill('☕ Today ${money(today)}'),
-          ]),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16, letterSpacing: -.2)),
+              const SizedBox(height: 2),
+              Text('${expense.category} · ${friendlyDate(expense.date)} · ${expense.paymentMethod}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Text('-${money(expense.amount)}',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, letterSpacing: -.2)),
         ]),
-      ]),
+      ),
     );
   }
-
-  Widget _pill(String text) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(color: Colors.white.withOpacity(.16), borderRadius: BorderRadius.circular(999)),
-        child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5)),
-      );
 }
 
-/// Short staggered fade/slide for list items (first screenful only).
-class _FadeIn extends StatelessWidget {
-  const _FadeIn({required this.index, required this.child});
-  final int index;
-  final Widget child;
+/* ---------------- bento data ---------------- */
 
-  @override
-  Widget build(BuildContext context) {
-    if (index > 8 || MediaQuery.of(context).disableAnimations) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 260 + index * 45),
-      curve: Curves.easeOutCubic,
-      builder: (_, t, c) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 12 * (1 - t)), child: c)),
-      child: child,
-    );
+const _timeFrames = ['Week', 'Month', 'Year'];
+const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+bool _inTimeFrame(DateTime d, String timeFrame, DateTime now) {
+  switch (timeFrame) {
+    case 'Week':
+      final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+      return !d.isBefore(monday) && d.isBefore(now.add(const Duration(days: 1)));
+    case 'Month':
+      return d.year == now.year && d.month == now.month;
+    default:
+      return d.year == now.year;
   }
+}
+
+(DateTime, DateTime) _previousWindow(String timeFrame, DateTime now) {
+  switch (timeFrame) {
+    case 'Week':
+      final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+      return (DateTime(monday.year, monday.month, monday.day - 7), monday);
+    case 'Month':
+      return (DateTime(now.year, now.month - 1), DateTime(now.year, now.month));
+    default:
+      return (DateTime(now.year - 1), DateTime(now.year));
+  }
+}
+
+bool _between(DateTime d, DateTime from, DateTime to) => !d.isBefore(from) && d.isBefore(to);
+double _sum(Iterable<Expense> xs) => xs.fold(0.0, (s, e) => s + e.amount);
+double? _pct(double current, double previous) => previous == 0 ? null : (current - previous) / previous * 100;
+bool _isCard(String paymentMethod) => paymentMethod.toLowerCase().contains('card');
+
+BentoHeadline _spending(List<Expense> xs, DateTime now) {
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final start = today.subtract(const Duration(days: 29));
+  final daily = List<double>.filled(30, 0);
+  var count = 0;
+  for (final e in xs) {
+    final i = DateTime.utc(e.date.year, e.date.month, e.date.day).difference(start).inDays;
+    if (i >= 0 && i < 30) {
+      daily[i] += e.amount;
+      count++;
+    }
+  }
+  final total = daily.fold(0.0, (s, v) => s + v);
+  final prevFrom = DateTime(now.year, now.month, now.day - 59), prevTo = DateTime(now.year, now.month, now.day - 29);
+  final previous = _sum(xs.where((e) => _between(e.date, prevFrom, prevTo)));
+  var running = 0.0;
+  return BentoHeadline(
+    label: 'Last 30 days',
+    value: total,
+    delta: _pct(total, previous),
+    note: count == 0 ? 'Nothing spent yet' : 'Avg. expense ${bentoMoney(total / count)}',
+    caption: 'Running total',
+    series: [
+      for (var i = 0; i < 30; i++)
+        BentoPoint(DateFormat('MMM d').format(start.add(Duration(days: i))), running += daily[i]),
+    ],
+  );
+}
+
+BentoWaves _activity(List<Expense> xs, DateTime now) {
+  final monday = DateTime(now.year, now.month, now.day - (now.weekday - 1));
+  final card = <List<double>>[], other = <List<double>>[];
+  final counts = <int>[];
+  for (var w = 0; w < 3; w++) {
+    final from = DateTime(monday.year, monday.month, monday.day - 7 * w);
+    final to = DateTime(from.year, from.month, from.day + 7);
+    final top = List<double>.filled(7, 0), bottom = List<double>.filled(7, 0);
+    var n = 0;
+    for (final e in xs.where((e) => _between(e.date, from, to))) {
+      (_isCard(e.paymentMethod) ? top : bottom)[e.date.weekday - 1] += e.amount;
+      n++;
+    }
+    card.add(top);
+    other.add(bottom);
+    counts.add(n);
+  }
+  return BentoWaves(
+    label: 'This week',
+    count: counts[0],
+    delta: _pct(counts[0].toDouble(), counts[1].toDouble()),
+    note: 'Expenses by weekday, last 3 weeks',
+    top: card,
+    bottom: other,
+    axis: _weekdays,
+    topLabel: 'Card',
+    bottomLabel: 'Cash & other',
+  );
+}
+
+BentoCategories _categories(List<Expense> xs, DateTime now) {
+  final inFrame = [
+    for (final f in _timeFrames) xs.where((e) => _inTimeFrame(e.date, f, now)).toList(),
+  ];
+  final categories = <String>{for (final e in xs) e.category};
+  String orDash(List<Expense> l, double Function(List<Expense>) f) => l.isEmpty ? '-' : bentoMoney(f(l));
+
+  return BentoCategories(
+    title: 'Categories',
+    periods: [
+      for (var i = 0; i < _timeFrames.length; i++)
+        () {
+          final total = _sum(inFrame[i]);
+          final (from, to) = _previousWindow(_timeFrames[i], now);
+          final previous = _sum(xs.where((e) => _between(e.date, from, to)));
+          return BentoPeriod(_timeFrames[i], total,
+              delta: _pct(total, previous), compare: 'vs ${bentoMoney(previous)} last ${_timeFrames[i].toLowerCase()}');
+        }(),
+    ],
+    items: [
+      for (final c in categories)
+        BentoItem(c, [for (final l in inFrame) _sum(l.where((e) => e.category == c))], color: colorFor(c)),
+    ],
+    columns: ['Summary', ..._timeFrames],
+    rows: [
+      ('Total', [for (final l in inFrame) orDash(l, _sum)]),
+      ('Average', [for (final l in inFrame) orDash(l, (l) => _sum(l) / l.length)]),
+      ('Highest', [for (final l in inFrame) orDash(l, (l) => l.map((e) => e.amount).reduce((a, b) => a > b ? a : b))]),
+    ],
+  );
+}
+
+BentoSeasonality _seasonality(List<Expense> xs, DateTime now) {
+  final years = <int>{for (final e in xs) e.date.year}.toList()..sort((a, b) => b.compareTo(a));
+  double yearTotal(int y) => _sum(xs.where((e) => e.date.year == y));
+  return BentoSeasonality(
+    title: 'Seasonality',
+    years: [
+      for (final y in years.take(3))
+        () {
+          final months = List<double>.filled(12, 0);
+          final methods = <String, double>{};
+          var count = 0;
+          for (final e in xs.where((e) => e.date.year == y)) {
+            months[e.date.month - 1] += e.amount;
+            methods.update(e.paymentMethod, (v) => v + e.amount, ifAbsent: () => e.amount);
+            count++;
+          }
+          final total = months.fold(0.0, (s, v) => s + v), previous = yearTotal(y - 1);
+          final avg = total / (y == now.year ? now.month : 12);
+          final top = methods.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+          return BentoYear('$y', months, stats: [
+            BentoStat('Monthly avg', avg, delta: _pct(avg, previous / 12), note: 'per month'),
+            BentoStat('Year total', total, delta: _pct(total, previous), note: '$count expenses'),
+          ], rows: [
+            for (final m in top.take(3)) (m.key, bentoMoney(m.value)),
+          ]);
+        }(),
+    ],
+  );
 }

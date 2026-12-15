@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
+import 'motion.dart';
 
-/// Gemini money buddy. The backend holds the API key and adds the user's own expense data
-/// to the prompt, so the app only sends the conversation.
+/// Gemini chat about the user's money. The backend holds the API key and adds the user's own
+/// expense data to the prompt, so the app only sends the conversation.
 class AIChatWidget extends StatefulWidget {
   const AIChatWidget({Key? key}) : super(key: key);
 
@@ -20,10 +22,10 @@ class _AIChatWidgetState extends State<AIChatWidget> {
   bool _isTyping = false;
 
   static const _starters = [
-    'Where did my money go this month? 💸',
-    'Roast my spending 🔥',
-    'How can I save ₹5,000 next month?',
-    "What's my biggest category?",
+    (Icons.pie_chart_outline_rounded, blockIndigo, 'Where did my money go this month?'),
+    (Icons.content_cut_rounded, blockForest, 'Which category should I cut first?'),
+    (Icons.savings_outlined, blockLime, 'How can I save more next month?'),
+    (Icons.compare_arrows_rounded, blockPeriwinkle, 'Compare this month with last month'),
   ];
 
   @override
@@ -55,9 +57,9 @@ class _AIChatWidgetState extends State<AIChatWidget> {
         setState(() => _messages.add({
               'role': 'model',
               'text': msg.contains('GEMINI_API_KEY')
-                  ? "🔑 I'm not switched on yet: the server needs a **Gemini API key**.\n\n"
-                      'Set `GEMINI_API_KEY` where the backend runs, restart it, and ask me again.'
-                  : '😵 Couldn\'t reach Gemini right now ($msg). Try again in a sec.',
+                  ? 'The server has no **Gemini API key** yet.\n\n'
+                      'Set `GEMINI_API_KEY` where the backend runs, restart it, and ask again.'
+                  : 'Could not reach Gemini ($msg). Try again.',
             }));
       }
     } finally {
@@ -79,39 +81,48 @@ class _AIChatWidgetState extends State<AIChatWidget> {
     return Column(children: [
       Expanded(
         child: _messages.isEmpty
-            ? _welcome(cs)
+            ? _welcome()
             : ListView.builder(
                 controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                 itemCount: _messages.length + (_isTyping ? 1 : 0),
-                itemBuilder: (context, i) =>
-                    i == _messages.length ? _typing(cs) : _bubble(_messages[i], cs),
+                // each message slides in as it arrives (keyed so old ones don't replay)
+                itemBuilder: (context, i) => Entrance(
+                  key: ValueKey(i == _messages.length ? 'typing' : i),
+                  offset: 14,
+                  child: i == _messages.length ? _typing(cs) : _bubble(_messages[i], cs),
+                ),
               ),
       ),
       _composer(cs),
     ]);
   }
 
-  Widget _welcome(ColorScheme cs) => ListView(padding: const EdgeInsets.all(20), children: [
-        const SizedBox(height: 12),
-        const Center(child: Text('✨', style: TextStyle(fontSize: 48))),
-        const SizedBox(height: 10),
-        Center(
-          child: Text('Your money buddy',
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-        ),
-        const SizedBox(height: 6),
-        Center(
-          child: Text('Powered by Gemini. Ask anything about your spending.',
-              textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-        ),
-        const SizedBox(height: 22),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          children: [for (final s in _starters) ActionChip(label: Text(s), onPressed: () => _send(s))],
-        ),
+  /// Starter questions as a 2x2 grid of color blocks.
+  Widget _welcome() => ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 20), children: [
+        for (var r = 0; r < _starters.length; r += 2)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (var i = r; i < r + 2 && i < _starters.length; i++) ...[
+                  if (i > r) const SizedBox(width: 12),
+                  Expanded(
+                    child: Block(
+                      color: _starters[i].$2,
+                      onTap: () => _send(_starters[i].$3),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        IconRing(_starters[i].$1),
+                        const SizedBox(height: 28),
+                        Text(_starters[i].$3,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.25)),
+                      ]),
+                    ),
+                  ),
+                ],
+              ]),
+            ),
+          ),
       ]);
 
   Widget _bubble(Map<String, String> m, ColorScheme cs) {
@@ -120,11 +131,10 @@ class _AIChatWidgetState extends State<AIChatWidget> {
       alignment: me ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .8),
         decoration: BoxDecoration(
-          color: me ? cs.primary : cs.surface,
-          border: me ? null : Border.all(color: cs.outlineVariant),
+          color: me ? cs.onSurface : cs.surfaceContainerHighest,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(20),
             topRight: const Radius.circular(20),
@@ -133,7 +143,7 @@ class _AIChatWidgetState extends State<AIChatWidget> {
           ),
         ),
         child: me
-            ? Text(m['text']!, style: TextStyle(color: cs.onPrimary, fontSize: 15))
+            ? Text(m['text']!, style: TextStyle(color: cs.surface, fontSize: 15))
             : MarkdownBody(
                 data: m['text']!,
                 selectable: true,
@@ -149,12 +159,8 @@ class _AIChatWidgetState extends State<AIChatWidget> {
         alignment: Alignment.centerLeft,
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: cs.surface,
-            border: Border.all(color: cs.outlineVariant),
-            borderRadius: BorderRadius.circular(20),
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(20)),
           child: const _Dots(),
         ),
       );
@@ -162,7 +168,7 @@ class _AIChatWidgetState extends State<AIChatWidget> {
   Widget _composer(ColorScheme cs) => SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
           child: Row(children: [
             Expanded(
               child: TextField(
@@ -172,19 +178,22 @@ class _AIChatWidgetState extends State<AIChatWidget> {
                 textInputAction: TextInputAction.send,
                 onSubmitted: _send,
                 decoration: InputDecoration(
-                  hintText: 'Ask about your money…',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none),
-                  fillColor: cs.surfaceContainerHighest,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  hintText: 'Ask about your money',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                  enabledBorder:
+                      OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                  focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(28), borderSide: BorderSide(color: cs.onSurface, width: 1.5)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                 ),
               ),
             ),
             const SizedBox(width: 8),
-            IconButton.filled(
-              onPressed: _isTyping ? null : () => _send(_input.text),
-              icon: const Icon(Icons.arrow_upward_rounded),
-              tooltip: 'Send',
+            RoundButton(
+              icon: Icons.arrow_upward_rounded,
+              label: 'Send',
+              fill: cs.onSurface,
+              onTap: () => _send(_input.text),
             ),
           ]),
         ),
@@ -226,13 +235,21 @@ class _DotsState extends State<_Dots> with SingleTickerProviderStateMixin {
   }
 }
 
-/// Full-screen chat, opened from Home's "Ask AI".
+/// The Ask AI tab: big title, then the chat.
 class AiChatPage extends StatelessWidget {
   const AiChatPage({Key? key}) : super(key: key);
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Ask AI ✨')),
-        body: const AIChatWidget(),
+  Widget build(BuildContext context) => const Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
+              child: PageTitle('Ask AI', under: 'Answers from your own expenses, by Gemini'),
+            ),
+            Expanded(child: AIChatWidget()),
+          ]),
+        ),
       );
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../theme.dart';
 
 /// App-wide settings the profile page changes; screens listen to the notifiers.
 class Prefs {
@@ -43,19 +44,18 @@ String money(double v, {int decimals = 2}) {
   return NumberFormat.currency(locale: c == '₹' ? 'en_IN' : 'en_US', symbol: c, decimalDigits: decimals).format(v);
 }
 
-/// Emoji per category, for friendly list avatars and chips.
-const categoryEmoji = {
-  'Food': '🍔',
-  'Transportation': '🚕',
-  'Shopping': '🛍️',
-  'Entertainment': '🎬',
-  'Bills': '🧾',
-  'Health': '💊',
-  'Education': '📚',
-  'Others': '✨',
-  'Other': '✨',
+/// Outline icon and block color per category, for list rows, pickers and the treemap.
+const _categoryLook = <String, (IconData, Color)>{
+  'Food': (Icons.restaurant_outlined, blockSalmon),
+  'Transportation': (Icons.directions_car_outlined, blockPeriwinkle),
+  'Shopping': (Icons.shopping_bag_outlined, blockIndigo),
+  'Entertainment': (Icons.movie_outlined, blockLavender),
+  'Bills': (Icons.receipt_long_outlined, blockAmber),
+  'Health': (Icons.favorite_border_rounded, blockLime),
+  'Education': (Icons.school_outlined, blockForest),
 };
-String emojiFor(String category) => categoryEmoji[category] ?? '✨';
+IconData iconFor(String category) => _categoryLook[category]?.$1 ?? Icons.category_outlined;
+Color colorFor(String category) => _categoryLook[category]?.$2 ?? blockPeach;
 
 String friendlyDate(DateTime d) {
   final now = DateTime.now();

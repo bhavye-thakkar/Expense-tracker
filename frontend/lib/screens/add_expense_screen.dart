@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../theme.dart';
+import '../utils/prefs.dart';
 import 'login_screen.dart';
 import 'home_screen.dart';
 
@@ -49,56 +51,15 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   ];
 
   Future<void> _selectDate(BuildContext context) async {
-    final ThemeData theme = Theme.of(context);
-    final bool isDarkMode = theme.brightness == Brightness.dark;
-
-    final DateTime? picked = await showDatePicker(
+    final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: isDarkMode
-                ? const ColorScheme.dark(
-                    primary: const Color(0xFF268468), // Primary color for selection
-                    onPrimary: Colors.white, // Text color on primary
-                    surface: Color(0xFF303030), // Background color
-                    onSurface: Colors.white, // Regular text color
-                    secondaryContainer: const Color(0xFF268468), // Selected item background
-                  )
-                : const ColorScheme.light(
-                    primary: const Color(0xFF268468),
-                    onPrimary: Colors.white,
-                    surface: Colors.white,
-                    onSurface: Colors.black,
-                    secondaryContainer: const Color(0xFF268468),
-                  ),
-            textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                foregroundColor: isDarkMode ? Colors.white : const Color(0xFF268468), // Button text color
-              ),
-            ),
-            dialogBackgroundColor: isDarkMode ? const Color(0xFF303030) : Colors.white,
-          ),
-          child: child!,
-        );
-      },
     );
-
     if (picked != null && picked != _selectedDate) {
-      setState(() {
-        _selectedDate = picked;
-      });
+      setState(() => _selectedDate = picked);
     }
-  }
-
-  @override
-  void dispose() {
-    _amountController.dispose();
-    _descriptionController.dispose();
-    super.dispose();
   }
 
   Future<void> _submitExpense() async {
@@ -140,14 +101,14 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Expense added successfully')),
+            const SnackBar(content: Text('Expense added')),
           );
           Navigator.pop(context);
         }
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error adding expense: $e')),
+            SnackBar(content: Text('Could not add expense: $e')),
           );
         }
       } finally {
@@ -160,125 +121,152 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Add Expense'),
-      ),
+      appBar: AppBar(title: const Text('Add expense')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Date Picker
-              InkWell(
-                onTap: () => _selectDate(context),
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'Date',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.calendar_today),
+              // Amount, big, on a lime block
+              Block(
+                color: blockLime,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Row(children: [
+                    IconRing(Icons.payments_outlined),
+                    SizedBox(width: 12),
+                    Text('Amount', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  ]),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _amountController,
+                    autofocus: true,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, color: blockBlack),
+                    cursorColor: blockBlack,
+                    decoration: InputDecoration(
+                      prefixText: '${Prefs.currency.value} ',
+                      prefixStyle: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: blockBlack),
+                      hintText: '0',
+                      hintStyle: TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: blockBlack.withOpacity(.3)),
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                      errorStyle: const TextStyle(color: blockBlack, fontWeight: FontWeight.w600),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.isEmpty) return 'Enter an amount';
+                      if (double.tryParse(value) == null) return 'That is not a number';
+                      return null;
+                    },
                   ),
-                  child: Text(
-                    DateFormat('MMMM dd, yyyy').format(_selectedDate),
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Category Dropdown
-              DropdownButtonFormField<String>(
-                value: _selectedCategory,
-                decoration: const InputDecoration(
-                  labelText: 'Category',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.category),
-                ),
-                items: _categories.map((category) {
-                  return DropdownMenuItem(
-                    value: category,
-                    child: Text(category),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() => _selectedCategory = value);
-                },
-                validator: (value) =>
-                    value == null ? 'Please select a category' : null,
-              ),
-              const SizedBox(height: 16),
-
-              // Amount Field
-              TextFormField(
-                controller: _amountController,
-                decoration: const InputDecoration(
-                  labelText: 'Amount',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.attach_money),
-                ),
-                keyboardType: TextInputType.number,
-                validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Please enter an amount';
-                  }
-                  if (double.tryParse(value) == null) {
-                    return 'Please enter a valid number';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-
-              // Description Field
-              TextFormField(
-                controller: _descriptionController,
-                decoration: const InputDecoration(
-                  labelText: 'Description',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.description),
-                ),
-                maxLines: 2,
-              ),
-              const SizedBox(height: 16),
-
-              // Payment Method Dropdown
-              DropdownButtonFormField<String>(
-                value: _selectedPaymentMethod,
-                decoration: const InputDecoration(
-                  labelText: 'Payment Method',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.payment),
-                ),
-                items: _paymentMethods.map((method) {
-                  return DropdownMenuItem(
-                    value: method,
-                    child: Text(method),
-                  );
-                }).toList(),
-                onChanged: (value) {
-                  setState(() => _selectedPaymentMethod = value);
-                },
-                validator: (value) =>
-                    value == null ? 'Please select a payment method' : null,
+                ]),
               ),
               const SizedBox(height: 24),
-
-              // Submit Button
+              _choices('Category', _categories, _selectedCategory, (v) => setState(() => _selectedCategory = v),
+                  icon: iconFor),
+              const SizedBox(height: 24),
+              _choices('Paid with', _paymentMethods, _selectedPaymentMethod,
+                  (v) => setState(() => _selectedPaymentMethod = v)),
+              const SizedBox(height: 24),
+              // Date, as a gray pill row
+              Material(
+                color: cs.surfaceContainerHighest,
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => _selectDate(context),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 20, 8),
+                    child: Row(children: [
+                      const IconRing(Icons.calendar_today_outlined),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(DateFormat('EEEE, d MMMM').format(_selectedDate),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                      ),
+                      Text('Change', style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
+                    ]),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _descriptionController,
+                decoration: const InputDecoration(labelText: 'Note (optional)'),
+                textCapitalization: TextCapitalization.sentences,
+                maxLines: 2,
+                minLines: 1,
+              ),
+              const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: _isLoading ? null : _submitExpense,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
                 child: _isLoading
-                    ? const CircularProgressIndicator()
-                    : const Text('Save Expense', style: TextStyle(fontSize: 16)),
+                    ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: cs.surface))
+                    : const Text('Save expense'),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// Required single choice as a wrap of pills; the picked one is filled.
+  Widget _choices(String label, List<String> items, String? value, ValueChanged<String> onPick,
+      {IconData Function(String)? icon}) {
+    final cs = Theme.of(context).colorScheme;
+    return FormField<String>(
+      initialValue: value,
+      validator: (v) => v == null ? 'Pick one' : null,
+      builder: (field) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+        const SizedBox(height: 12),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final item in items)
+            Semantics(
+              button: true,
+              selected: field.value == item,
+              child: Material(
+                color: field.value == item ? cs.onSurface : Colors.transparent,
+                shape: StadiumBorder(side: BorderSide(color: field.value == item ? cs.onSurface : cs.outline)),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () {
+                    field.didChange(item);
+                    onPick(item);
+                  },
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(icon == null ? 16 : 12, 10, 16, 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (icon != null) ...[
+                        Icon(icon(item), size: 18, color: field.value == item ? cs.surface : cs.onSurface),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(item,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: field.value == item ? cs.surface : cs.onSurface)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+        if (field.hasError)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(field.errorText!, style: TextStyle(fontSize: 12, color: cs.error)),
+          ),
+      ]),
     );
   }
 }

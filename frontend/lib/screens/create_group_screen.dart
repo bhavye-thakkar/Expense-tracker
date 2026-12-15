@@ -43,7 +43,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Create Group'),
+        title: const Text('New group'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
@@ -57,14 +57,13 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
                 controller: _nameController,
                 decoration: const InputDecoration(
                   labelText: 'Group Name',
-                  border: OutlineInputBorder(),
                 ),
                 validator: (value) => value == null || value.isEmpty ? 'Please enter a group name' : null,
               ),
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: _isLoading ? null : _createGroup,
-                child: _isLoading ? const CircularProgressIndicator() : const Text('Create Group'),
+                child: _isLoading ? const CircularProgressIndicator() : const Text('New group'),
               ),
             ],
           ),

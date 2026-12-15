@@ -21,94 +21,98 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    Widget feature(Color color, IconData icon, String label) => Expanded(
+          child: Block(
+            color: color,
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              IconRing(icon, size: 36),
+              const SizedBox(height: 20),
+              Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+            ]),
+          ),
+        );
     return Scaffold(
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Green hero, like the splash art.
-            Container(
-              padding: EdgeInsets.fromLTRB(24, MediaQuery.of(context).padding.top + 36, 24, 40),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [brandGreen, brandGreenDeep],
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    padding: const EdgeInsets.all(8),
+                    decoration: const BoxDecoration(color: blockForest, shape: BoxShape.circle),
+                    child: Image.asset('assets/piggy_white.png'),
+                  ),
+                  const SizedBox(width: 12),
+                  const Text('Spendscape', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -.4)),
+                ]),
+                const SizedBox(height: 32),
+                const PageTitle('Log in', under: 'See where your money went.'),
+                const SizedBox(height: 24),
+                Row(children: [
+                  feature(blockLime, Icons.edit_note_rounded, 'Track'),
+                  const SizedBox(width: 8),
+                  feature(blockSalmon, Icons.call_split_rounded, 'Split'),
+                  const SizedBox(width: 8),
+                  feature(blockPeriwinkle, Icons.sms_outlined, 'Import'),
+                ]),
+                const SizedBox(height: 24),
+                TextFormField(
+                  controller: _emailController,
+                  decoration: const InputDecoration(
+                    labelText: 'Email',
+                    prefixIcon: Icon(Icons.alternate_email_rounded),
+                  ),
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Enter your email';
+                    }
+                    return null;
+                  },
                 ),
-                borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
-              ),
-              child: Column(children: [
-                Image.asset('assets/piggy_white.png', width: 110, height: 110),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _passwordController,
+                  decoration: const InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: Icon(Icons.lock_outline_rounded),
+                  ),
+                  obscureText: true,
+                  autofillHints: const [AutofillHints.password],
+                  onFieldSubmitted: (_) => _handleLogin(),
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Enter your password';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton(
+                  onPressed: _isLoading ? null : _handleLogin,
+                  child: _isLoading
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Theme.of(context).colorScheme.surface))
+                      : const Text('Log in'),
+                ),
                 const SizedBox(height: 8),
-                const Text('Spendscape',
-                    style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800, letterSpacing: -1)),
-                const SizedBox(height: 6),
-                const Text('Track it. Split it. Glow up your money 💚',
-                    textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 15)),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Welcome back 👋',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text('Log in to see where your money went.', style: TextStyle(color: cs.onSurfaceVariant)),
-                    const SizedBox(height: 22),
-                    TextFormField(
-                      controller: _emailController,
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        prefixIcon: Icon(Icons.alternate_email_rounded),
-                      ),
-                      keyboardType: TextInputType.emailAddress,
-                      autofillHints: const [AutofillHints.email],
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter your email';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: _passwordController,
-                      decoration: const InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: Icon(Icons.lock_outline_rounded),
-                      ),
-                      obscureText: true,
-                      autofillHints: const [AutofillHints.password],
-                      onFieldSubmitted: (_) => _handleLogin(),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter your password';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 22),
-                    ElevatedButton(
-                      onPressed: _isLoading ? null : _handleLogin,
-                      child: _isLoading
-                          ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                          : const Text("Let's go 🚀", style: TextStyle(fontSize: 16)),
-                    ),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: _navigateToSignup,
-                      child: const Text("New here? Create an account"),
-                    ),
-                  ],
+                TextButton(
+                  onPressed: _navigateToSignup,
+                  child: const Text('Create an account'),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -134,7 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Login error: $e')),
+            SnackBar(content: Text('Could not log in: $e')),
           );
         }
       } finally {

@@ -73,34 +73,11 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
-    final ThemeData theme = Theme.of(context);
-    final bool isDarkMode = theme.brightness == Brightness.dark;
-
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: theme.copyWith(
-            colorScheme: isDarkMode
-                ? const ColorScheme.dark(
-                    primary: const Color(0xFF268468),
-                    onPrimary: Colors.white,
-                    surface: Color(0xFF303030),
-                    onSurface: Colors.white,
-                  )
-                : const ColorScheme.light(
-                    primary: const Color(0xFF268468),
-                    onPrimary: Colors.white,
-                    surface: Colors.white,
-                    onSurface: Colors.black,
-                  ),
-          ),
-          child: child!,
-        );
-      },
     );
 
     if (picked != null && picked != _selectedDate) {
@@ -182,7 +159,6 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
           value: _splitType,
           decoration: const InputDecoration(
             labelText: 'Split Type',
-            border: OutlineInputBorder(),
             prefixIcon: Icon(Icons.group),
           ),
           items: ['equal', 'custom']
@@ -217,7 +193,7 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add Group Expense'),
+        title: const Text('Add group expense'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -230,7 +206,6 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
                 child: InputDecorator(
                   decoration: const InputDecoration(
                     labelText: 'Date',
-                    border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.calendar_today),
                   ),
                   child: Text(
@@ -244,7 +219,6 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
                 value: _selectedCategory,
                 decoration: const InputDecoration(
                   labelText: 'Category',
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.category),
                 ),
                 items: _categories
@@ -262,7 +236,6 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
                 controller: _amountController,
                 decoration: const InputDecoration(
                   labelText: 'Amount',
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.attach_money),
                 ),
                 keyboardType: TextInputType.number,
@@ -281,7 +254,6 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
                 controller: _descriptionController,
                 decoration: const InputDecoration(
                   labelText: 'Description',
-                  border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.description),
                 ),
                 maxLines: 2,
@@ -291,12 +263,12 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
               const SizedBox(height: 24),
               ElevatedButton(
                 onPressed: _isLoading ? null : _submitExpense,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
                 child: _isLoading
-                    ? const CircularProgressIndicator()
-                    : const Text('Save Expense', style: TextStyle(fontSize: 16)),
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Theme.of(context).colorScheme.surface))
+                    : const Text('Save expense'),
               ),
             ],
           ),

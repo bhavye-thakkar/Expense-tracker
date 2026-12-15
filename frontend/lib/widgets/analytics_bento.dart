@@ -5,13 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../theme.dart';
 import '../utils/prefs.dart';
 
 /* ------------------------------------------------------------------ */
-/*  Analytics Bento: Flutter port of the vasnev.art React component.   */
-/*  Four live cards (line, mirrored waves, treemap, seasonality        */
-/*  radar). CustomPaint only, no chart library. Surfaces and text come */
-/*  from the Theme's ColorScheme; chart colors are fixed below.        */
+/*  Analytics Bento: Flutter port of the vasnev.art React component,   */
+/*  restyled as WristCraft-style color blocks. Four cards (line,       */
+/*  mirrored waves, treemap, seasonality radar). CustomPaint only, no  */
+/*  chart library. Each card scopes a ColorScheme to its block color,  */
+/*  so charts inside draw in the block's ink.                          */
 /* ------------------------------------------------------------------ */
 
 class BentoPoint {
@@ -56,13 +58,12 @@ class BentoWaves {
 }
 
 class BentoItem {
-  const BentoItem(this.name, this.values, {this.color, this.lightInk = false});
+  const BentoItem(this.name, this.values, {this.color});
   final String name;
 
   /// one value per period, same order as `BentoCategories.periods`
   final List<double> values;
   final Color? color; // null = neutral tile
-  final bool lightInk;
 }
 
 class BentoPeriod {
@@ -110,22 +111,17 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 /* ---------------- helpers ---------------- */
 
 const _ease = Cubic(.2, .9, .25, 1);
-const _topColors = [Color(0xFF22D3EE), Color(0xFF3C2CFF)];
-const _bottomColors = [Color(0xFFFFB800), Color(0xFFFF3DA5)];
 final _int = NumberFormat.decimalPattern('en_US');
 String bentoMoney(double v) => money(v);
 
 bool _reduce(BuildContext c) => MediaQuery.maybeOf(c)?.disableAnimations ?? false;
-bool _dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
-TextStyle _mono(double size, Color color) => TextStyle(
-      fontFamily: 'monospace',
-      fontFamilyFallback: const ['RobotoMono', 'Menlo', 'Consolas'],
+TextStyle _num(double size, Color color) => TextStyle(
       fontSize: size,
-      fontWeight: FontWeight.w500,
+      fontWeight: FontWeight.w700,
       color: color,
       height: 1,
-      letterSpacing: -0.04 * size,
+      letterSpacing: -0.03 * size,
       fontFeatures: const [ui.FontFeature.tabularFigures()],
     );
 
@@ -160,7 +156,7 @@ class _CountUp extends StatelessWidget {
       );
 }
 
-/// Arrow + percent. Spending going up reads red, going down reads green.
+/// Arrow + percent vs the previous period, in the block's ink.
 class _Delta extends StatelessWidget {
   const _Delta(this.pct, {this.size = 14});
   final double? pct;
@@ -170,46 +166,69 @@ class _Delta extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = pct;
     if (p == null || !p.isFinite) return const SizedBox.shrink();
-    final up = p > 0, dark = _dark(context);
-    final color = up
-        ? (dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48))
-        : (dark ? const Color(0xFF34D399) : const Color(0xFF059669));
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(up ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: size * .9, color: color),
-      const SizedBox(width: 2),
-      Text('${p.abs().toStringAsFixed(1)}%',
-          style: TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: color, letterSpacing: -.02 * size)),
-    ]);
+    return Text('${p > 0 ? '\u2191' : '\u2193'} ${p.abs().toStringAsFixed(1)}%',
+        style: _num(size, Theme.of(context).colorScheme.onSurface).copyWith(fontWeight: FontWeight.w600));
   }
 }
 
+/// A color block. Inside it, onSurface is the block's ink and primary is [accent] (default: ink).
 class _Card extends StatelessWidget {
-  const _Card({required this.child, required this.sm, required this.label});
-  final Widget child;
+  const _Card({required this.builder, required this.sm, required this.label, required this.color, this.accent});
+  final Widget Function(ColorScheme cs) builder;
   final bool sm;
   final String label;
+  final Color color;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final base = Theme.of(context), ink = inkOn(color);
+    final cs = base.colorScheme.copyWith(
+      surface: color,
+      onSurface: ink,
+      onSurfaceVariant: ink.withOpacity(.7),
+      outlineVariant: ink.withOpacity(.16),
+      surfaceContainerHighest: ink.withOpacity(.07),
+      primary: accent ?? ink,
+    );
     return Semantics(
       container: true,
       label: label,
-      child: Container(
-        padding: EdgeInsets.all(sm ? 24 : 20),
-        decoration: BoxDecoration(
-          color: cs.surface,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: cs.outlineVariant),
-          boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 3, offset: Offset(0, 1))],
+      child: Theme(
+        data: base.copyWith(colorScheme: cs),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: ink),
+          child: Container(
+            padding: EdgeInsets.all(sm ? 24 : 20),
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(24)),
+            child: Builder(builder: (context) => builder(Theme.of(context).colorScheme)),
+          ),
         ),
-        child: child,
       ),
     );
   }
 }
 
-/// Rounded, bordered, muted well the line and wave charts sit in.
+/// Icon ring + title, the header of every card.
+class _Header extends StatelessWidget {
+  const _Header(this.icon, this.title);
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        IconRing(icon),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+        ),
+      ]);
+}
+
+/// Rounded, tinted well the line and wave charts sit in.
 class _Well extends StatelessWidget {
   const _Well({required this.child});
   final Widget child;
@@ -220,9 +239,8 @@ class _Well extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withOpacity(_dark(context) ? .3 : .4),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cs.outlineVariant),
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: child,
     );
@@ -260,7 +278,6 @@ class _Tip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Positioned.fill(
       child: IgnorePointer(
         child: CustomSingleChildLayout(
@@ -268,30 +285,25 @@ class _Tip extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: (_dark(context) ? const Color(0xFF18181B) : Colors.white).withOpacity(.96),
+              color: blockBlack,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: cs.outlineVariant),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(.12), blurRadius: 16, offset: const Offset(0, 6))],
             ),
             child: IntrinsicWidth(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                Text(title, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                Text(title, style: const TextStyle(fontSize: 12, color: Colors.white70)),
                 const SizedBox(height: 4),
                 for (final (label, value, color) in rows)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Row(children: [
                       if (color != null) ...[
-                        Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+                        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
                         const SizedBox(width: 6),
                       ],
-                      Text(label, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                      Text(label, style: const TextStyle(fontSize: 12, color: Colors.white70)),
                       const Spacer(),
                       const SizedBox(width: 12),
-                      Text(value, style: _mono(12, cs.onSurface)),
+                      Text(value, style: _num(12, Colors.white)),
                     ]),
                   ),
               ]),
@@ -323,69 +335,6 @@ class _TipLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(_TipLayout old) => old.anchor != anchor;
 }
 
-/* ---------------- segmented control ---------------- */
-
-class _Segmented extends StatelessWidget {
-  const _Segmented({required this.items, required this.value, required this.onChanged});
-  final List<String> items;
-  final int value;
-  final ValueChanged<int> onChanged;
-  static const _w = 58.0;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context), cs = t.colorScheme;
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
-      child: SizedBox(
-        width: _w * items.length,
-        child: Stack(children: [
-          AnimatedPositioned(
-            duration: _reduce(context) ? Duration.zero : const Duration(milliseconds: 300),
-            curve: _ease,
-            left: value * _w,
-            top: 0,
-            bottom: 0,
-            width: _w,
-            child: Container(
-              decoration: BoxDecoration(
-                color: t.scaffoldBackgroundColor,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: cs.outlineVariant),
-                boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))],
-              ),
-            ),
-          ),
-          Row(children: [
-            for (var i = 0; i < items.length; i++)
-              Semantics(
-                button: true,
-                selected: i == value,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onChanged(i),
-                  child: SizedBox(
-                    width: _w,
-                    child: Center(
-                      child: Text(items[i],
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: -.12,
-                              color: i == value ? cs.onSurface : cs.onSurfaceVariant)),
-                    ),
-                  ),
-                ),
-              ),
-          ]),
-        ]),
-      ),
-    );
-  }
-}
-
 /* ---------------- A: line ---------------- */
 
 class _LineGeo {
@@ -410,16 +359,16 @@ class _LineGeo {
   double _f(int i) => v.length < 2 ? 0 : i / (v.length - 1);
   double y(double x) => 30 + (1 - (x - mn) / (mx - mn)) * (size.height - 44);
   int indexAt(double x) => ((x - 14) / (size.width - 66) * (v.length - 1)).round().clamp(0, v.length - 1);
+  // 2500 -> "2.5K", 5000 -> "5K"
   String compact(double x) => x >= 1000
-      ? '${(x / 1000).toStringAsFixed(step < 1000 ? 1 : 0)}K'
+      ? '${(x / 1000).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')}K'
       : x.toStringAsFixed(step < 1 ? 2 : (x == x.roundToDouble() ? 0 : 1));
 }
 
 class _LineChart extends StatefulWidget {
-  const _LineChart({required this.series, this.caption, required this.colors});
+  const _LineChart({required this.series, this.caption});
   final List<BentoPoint> series;
   final String? caption;
-  final List<Color> colors;
 
   @override
   State<_LineChart> createState() => _LineChartState();
@@ -459,7 +408,7 @@ class _LineChartState extends State<_LineChart> with SingleTickerProviderStateMi
               child: CustomPaint(
                 painter: _LinePainter(
                     geo: geo,
-                    colors: widget.colors,
+                    color: cs.primary,
                     draw: _draw,
                     hover: h,
                     border: cs.outlineVariant,
@@ -472,13 +421,13 @@ class _LineChartState extends State<_LineChart> with SingleTickerProviderStateMi
                 left: 12,
                 top: 10,
                 child: Text(widget.caption!,
-                    style: TextStyle(fontSize: 11, letterSpacing: -.11, color: cs.onSurfaceVariant)),
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ),
             if (h != null)
               _Tip(
                   anchor: geo.pts[h],
                   title: widget.series[h].label,
-                  rows: [('Spent', bentoMoney(vals[h]), widget.colors[1])]),
+                  rows: [('Spent', bentoMoney(vals[h]), cs.primary)]),
           ]),
         );
       }),
@@ -489,7 +438,7 @@ class _LineChartState extends State<_LineChart> with SingleTickerProviderStateMi
 class _LinePainter extends CustomPainter {
   _LinePainter({
     required this.geo,
-    required this.colors,
+    required this.color,
     required this.draw,
     required this.hover,
     required this.border,
@@ -498,13 +447,13 @@ class _LinePainter extends CustomPainter {
   }) : super(repaint: draw);
 
   final _LineGeo geo;
-  final List<Color> colors;
+  final Color color;
   final Animation<double> draw;
   final int? hover;
   final Color border, mutedFg, card;
 
   void _dot(Canvas c, Offset p) {
-    c.drawCircle(p, 4.5, Paint()..color = colors[1]);
+    c.drawCircle(p, 4.5, Paint()..color = color);
     c.drawCircle(p, 4.5, Paint()
       ..color = card
       ..style = PaintingStyle.stroke
@@ -513,7 +462,6 @@ class _LinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final full = Offset.zero & size;
     final grid = Paint()
       ..color = border
       ..strokeWidth = 1;
@@ -521,7 +469,7 @@ class _LinePainter extends CustomPainter {
       final y = geo.y(v);
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
       final tp = TextPainter(
-          text: TextSpan(text: geo.compact(v), style: _mono(10, mutedFg)), textDirection: ui.TextDirection.ltr)
+          text: TextSpan(text: geo.compact(v), style: _num(10, mutedFg)), textDirection: ui.TextDirection.ltr)
         ..layout();
       tp.paint(canvas, Offset(size.width - 10 - tp.width, y - 5 - tp.height));
     }
@@ -531,21 +479,7 @@ class _LinePainter extends CustomPainter {
       ..lineTo(pts.last.dx, size.height)
       ..lineTo(pts.first.dx, size.height)
       ..close();
-    canvas.saveLayer(full, Paint());
-    canvas.drawPath(
-        area,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [colors[1].withOpacity(.18), colors[1].withOpacity(0)],
-          ).createShader(full));
-    canvas.drawRect(
-        full,
-        Paint()
-          ..blendMode = BlendMode.dstIn
-          ..shader = const LinearGradient(colors: [Color(0x33FFFFFF), Color(0xFFFFFFFF)]).createShader(full));
-    canvas.restore();
+    canvas.drawPath(area, Paint()..color = color.withOpacity(.08));
 
     var drawn = line;
     if (draw.value < 1) {
@@ -554,14 +488,12 @@ class _LinePainter extends CustomPainter {
         drawn.addPath(m.extractPath(0, m.length * draw.value), Offset.zero);
       }
     }
-    final bounds = line.getBounds();
     canvas.drawPath(
         drawn,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..strokeCap = StrokeCap.round
-          ..shader = LinearGradient(colors: colors).createShader(bounds.width < 1 ? full : bounds));
+          ..strokeWidth = 2
+          ..color = color);
     _dot(canvas, pts.last);
 
     final h = hover;
@@ -586,25 +518,18 @@ class _WavesChart extends StatefulWidget {
 }
 
 class _WavesChartState extends State<_WavesChart> with SingleTickerProviderStateMixin {
-  final _t = ValueNotifier<double>(0);
-  late final _ticker = createTicker((e) => _t.value = e.inMicroseconds / 1e6);
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300))..forward();
   int? _hover;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // ponytail: breathes forever while visible, like the original; stops when the screen is popped.
-    if (_reduce(context)) {
-      _ticker.stop();
-    } else if (!_ticker.isActive) {
-      _ticker.start();
-    }
+    if (_reduce(context)) _c.value = 1;
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
-    _t.dispose();
+    _c.dispose();
     super.dispose();
   }
 
@@ -626,9 +551,10 @@ class _WavesChartState extends State<_WavesChart> with SingleTickerProviderState
               child: CustomPaint(
                 painter: _WavesPainter(
                   data: d,
-                  t: _t,
-                  reduce: _reduce(context),
+                  grow: CurvedAnimation(parent: _c, curve: Curves.easeOutCubic),
                   hover: h,
+                  top: cs.primary,
+                  bottom: cs.onSurface,
                   border: cs.outlineVariant,
                   mutedFg: cs.onSurfaceVariant,
                 ),
@@ -636,8 +562,8 @@ class _WavesChartState extends State<_WavesChart> with SingleTickerProviderState
             ),
             if (h != null)
               _Tip(anchor: Offset(x(h), 12), title: '${d.axis[h]} · ${d.currentLabel}', rows: [
-                (d.topLabel, bentoMoney(d.top[0][h]), _topColors[0]),
-                (d.bottomLabel, bentoMoney(d.bottom[0][h]), _bottomColors[1]),
+                (d.topLabel, bentoMoney(d.top[0][h]), cs.primary),
+                (d.bottomLabel, bentoMoney(d.bottom[0][h]), cs.onSurface),
               ]),
           ]),
         );
@@ -649,18 +575,18 @@ class _WavesChartState extends State<_WavesChart> with SingleTickerProviderState
 class _WavesPainter extends CustomPainter {
   _WavesPainter({
     required this.data,
-    required this.t,
-    required this.reduce,
+    required this.grow,
     required this.hover,
+    required this.top,
+    required this.bottom,
     required this.border,
     required this.mutedFg,
-  }) : super(repaint: t);
+  }) : super(repaint: grow);
 
   final BentoWaves data;
-  final ValueNotifier<double> t;
-  final bool reduce;
+  final Animation<double> grow;
   final int? hover;
-  final Color border, mutedFg;
+  final Color top, bottom, border, mutedFg;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -680,29 +606,22 @@ class _WavesPainter extends CustomPainter {
     }
     canvas.drawLine(Offset(pad + 6, mid), Offset(w - pad - 6, mid), Paint()..color = border);
 
-    final time = t.value;
-    final grow = reduce ? 1.0 : Curves.easeOutCubic.transform(math.min(1, time / 1.3));
-    final span = Rect.fromLTRB(x(0), 0, x(n - 1), h);
-    void wave(List<double> a, double dir, int k, List<Color> colors, List<double> stops) {
-      final breathe = reduce ? 1.0 : 1 + math.sin(time * 1.2 + k * .9) * .035;
-      final pts = [for (var i = 0; i < n; i++) Offset(x(i), mid + dir * (3 + a[i] / mx * amp * grow * breathe))];
-      final op = k == 0 ? 1.0 : (k == 1 ? .55 : .3);
+    void wave(List<double> a, double dir, int k, Color color) {
+      final pts = [for (var i = 0; i < n; i++) Offset(x(i), mid + dir * (3 + a[i] / mx * amp * grow.value))];
       canvas.drawPath(
           _smooth(pts),
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = k == 0 ? 2.5 : 1.6
-            ..strokeCap = StrokeCap.round
-            ..shader = LinearGradient(colors: [for (final c in colors) c.withOpacity(op)], stops: stops)
-                .createShader(span));
+            ..strokeWidth = k == 0 ? 2 : 1
+            ..color = color.withOpacity(k == 0 ? 1 : (k == 1 ? .45 : .25)));
     }
 
     // priors first so the current period sits on top
     for (var k = data.top.length - 1; k >= 0; k--) {
-      wave(data.top[k], -1, k, _topColors, const [.1, .9]);
+      wave(data.top[k], -1, k, top);
     }
     for (var k = data.bottom.length - 1; k >= 0; k--) {
-      wave(data.bottom[k], 1, k, _bottomColors, const [.15, .85]);
+      wave(data.bottom[k], 1, k, bottom);
     }
 
     final hv = hover;
@@ -809,7 +728,7 @@ class _TreemapState extends State<_Treemap> {
         height: hgt,
         child: Center(
           child: Text('No expenses in selected ${d.periods[p].label.toLowerCase()}',
-              style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
+              style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
         ),
       );
     }
@@ -829,7 +748,7 @@ class _TreemapState extends State<_Treemap> {
             Builder(builder: (context) {
               final item = byName[r.name]!;
               final bg = item.color ?? neutral;
-              final ink = item.color == null ? cs.onSurface : (item.lightInk ? Colors.white : const Color(0xFF0A0A0A));
+              final ink = item.color == null ? cs.onSurface : inkOn(bg);
               final w = r.w - g, h = r.h - g, chars = bentoMoney(r.v).length;
               var fs = math.min(30.0, (w - 24 - 58) / (chars * .62));
               var showPct = true;
@@ -851,7 +770,7 @@ class _TreemapState extends State<_Treemap> {
                   child: Semantics(
                     label: '${r.name}, ${bentoMoney(r.v)}, ${share(r.v)}',
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(16),
                       child: ColoredBox(
                         color: bg,
                         child: OverflowBox(
@@ -866,40 +785,22 @@ class _TreemapState extends State<_Treemap> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Row(children: [
-                                  Container(
-                                    width: 14,
-                                    height: 14,
-                                    decoration: BoxDecoration(
-                                        color: ink.withOpacity(.9), borderRadius: BorderRadius.circular(4)),
-                                    child: Icon(Icons.auto_awesome, size: 9, color: bg),
-                                  ),
-                                  if (showName) ...[
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(r.name.toUpperCase(),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 1,
-                                          style: TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w600,
-                                              letterSpacing: .42,
-                                              color: ink)),
-                                    ),
-                                  ],
-                                ]),
+                                showName
+                                    ? Text(r.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: ink))
+                                    : const SizedBox.shrink(),
                                 if (!tiny)
                                   Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                                     Expanded(
-                                      child: _CountUp(r.v, _mono(fs, ink).copyWith(height: .9), ms: 900),
+                                      child: _CountUp(r.v, _num(fs, ink).copyWith(height: .9), ms: 900),
                                     ),
                                     if (showPct)
                                       Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-                                        decoration: BoxDecoration(
-                                            color: Colors.black.withOpacity(.8),
-                                            borderRadius: BorderRadius.circular(6)),
-                                        child: Text(share(r.v), style: _mono(10, Colors.white)),
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: const ShapeDecoration(color: blockBlack, shape: StadiumBorder()),
+                                        child: Text(share(r.v), style: _num(10, Colors.white)),
                                       ),
                                   ]),
                               ],
@@ -1082,7 +983,7 @@ class _RadarPainter extends CustomPainter {
     for (var i = 0; i < n; i++) {
       final a = -math.pi / 2 + i / n * math.pi * 2, dir = Offset(math.cos(a), math.sin(a));
       canvas.drawLine(c + dir * r * .2, c + dir * r, line);
-      final tp = TextPainter(text: TextSpan(text: axis[i], style: _mono(11, mutedFg)), textDirection: ui.TextDirection.ltr)
+      final tp = TextPainter(text: TextSpan(text: axis[i], style: _num(11, mutedFg)), textDirection: ui.TextDirection.ltr)
         ..layout();
       tp.paint(canvas, c + dir * (r + 18) - Offset(tp.width / 2, tp.height / 2));
     }
@@ -1105,25 +1006,6 @@ class _RadarPainter extends CustomPainter {
 
     canvas.drawCircle(c, r * .2, Paint()..color = card);
     canvas.drawCircle(c, r * .2, line);
-    // little cube glyph in the hub
-    final o = c - const Offset(11, 11);
-    Offset q(double x, double y) => o + Offset(x, y);
-    final cube = Path()
-      ..addPolygon([q(11, 1.5), q(19.5, 6.5), q(19.5, 15.5), q(11, 20.5), q(2.5, 15.5), q(2.5, 6.5)], true)
-      ..moveTo(q(11, 1.5).dx, q(11, 1.5).dy)
-      ..lineTo(q(11, 20.5).dx, q(11, 20.5).dy)
-      ..moveTo(q(2.5, 6.5).dx, q(2.5, 6.5).dy)
-      ..lineTo(q(19.5, 15.5).dx, q(19.5, 15.5).dy)
-      ..moveTo(q(19.5, 6.5).dx, q(19.5, 6.5).dy)
-      ..lineTo(q(2.5, 15.5).dx, q(2.5, 15.5).dy);
-    canvas.drawPath(
-        cube,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.4
-          ..strokeJoin = StrokeJoin.round
-          ..color = mutedFg);
-
     final hp = hoverPoint;
     if (hp != null) {
       canvas.drawCircle(hp, 4.5, Paint()..color = color);
@@ -1136,35 +1018,6 @@ class _RadarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RadarPainter old) => true;
-}
-
-/* ---------------- dotted page backdrop ---------------- */
-
-class BentoBackdrop extends StatelessWidget {
-  const BentoBackdrop({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _DotsPainter(Theme.of(context).colorScheme.onSurface.withOpacity(.07)), child: child);
-}
-
-class _DotsPainter extends CustomPainter {
-  _DotsPainter(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = color;
-    for (var y = -1.0; y < size.height; y += 13) {
-      for (var x = -6.0; x < size.width; x += 20) {
-        canvas.drawCircle(Offset(x + 10, y + 6.5), 1.2, p);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DotsPainter old) => old.color != color;
 }
 
 /* ---------------- the bento ---------------- */
@@ -1186,7 +1039,7 @@ class AnalyticsBento extends StatefulWidget {
   final BentoSeasonality seasonality;
   final int initialPeriod;
 
-  /// The "design by vasnev.art" line under the grid.
+  /// The "layout by vasnev.art" line under the grid.
   final bool credit;
 
   @override
@@ -1196,10 +1049,10 @@ class AnalyticsBento extends StatefulWidget {
 class _AnalyticsBentoState extends State<AnalyticsBento> with SingleTickerProviderStateMixin {
   late int _period = widget.initialPeriod;
   int _year = 0;
-  late final _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..forward();
+  late final _enter = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000))..forward();
   late final _in = [
-    for (final ms in const [0, 75, 150, 200])
-      CurvedAnimation(parent: _enter, curve: Interval(ms / 1200, (ms + 1000) / 1200, curve: _ease)),
+    for (final ms in const [0, 60, 120, 180])
+      CurvedAnimation(parent: _enter, curve: Interval(ms / 1000, (ms + 800) / 1000, curve: _ease)),
   ];
 
   @override
@@ -1233,44 +1086,40 @@ class _AnalyticsBentoState extends State<AnalyticsBento> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) {
-    final dark = _dark(context);
-    final revColors = dark ? const [Color(0xFF22D3EE), Color(0xFF3BF08C)] : const [Color(0xFF12B863), Color(0xFF12B863)];
-    final radar = dark ? const Color(0xFF3BF08C) : const Color(0xFF12B863);
     final cs = Theme.of(context).colorScheme;
-
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth, lg = w >= 1024, sm = w >= 640;
+      const gap = 12.0;
       final cards = [
-        _enterAt(0, _headlineCard(sm, revColors)),
+        _enterAt(0, _headlineCard(sm)),
         _enterAt(1, _wavesCard(sm)),
-        _enterAt(2, _categoriesCard(sm)),
-        _enterAt(3, _seasonCard(sm, radar)),
+        _enterAt(2, _categoriesCard(sm, cs.surfaceContainerHighest)),
+        _enterAt(3, _seasonCard(sm)),
       ];
       final credit = widget.credit
           ? Padding(
-              padding: const EdgeInsets.only(top: 20),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text('design by vasnev.art', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+              padding: const EdgeInsets.only(top: 16),
+              child: Center(
+                child: Text('Layout by vasnev.art', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
               ),
             )
           : const SizedBox.shrink();
       if (!lg) {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (final c in cards) Padding(padding: const EdgeInsets.only(bottom: 16), child: c),
+          for (final c in cards) Padding(padding: const EdgeInsets.only(bottom: gap), child: c),
           credit,
         ]);
       }
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(flex: 5, child: cards[0]),
-          const SizedBox(width: 16),
+          const SizedBox(width: gap),
           Expanded(flex: 7, child: cards[1]),
         ]),
-        const SizedBox(height: 16),
+        const SizedBox(height: gap),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(flex: 7, child: cards[2]),
-          const SizedBox(width: 16),
+          const SizedBox(width: gap),
           Expanded(flex: 5, child: cards[3]),
         ]),
         credit,
@@ -1278,250 +1127,227 @@ class _AnalyticsBentoState extends State<AnalyticsBento> with SingleTickerProvid
     });
   }
 
-  Widget _stats(bool sm, String label, Widget number, double? delta, String? note, [Widget? extra]) {
-    final cs = Theme.of(context).colorScheme;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(label, style: TextStyle(fontSize: 13, letterSpacing: -.13, color: cs.onSurfaceVariant)),
-      const SizedBox(height: 10),
-      Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [number, _Delta(delta)]),
-      if (note != null) ...[
-        const SizedBox(height: 8),
-        Text(note, style: TextStyle(fontSize: 13, letterSpacing: -.13, color: cs.onSurfaceVariant.withOpacity(.8))),
-      ],
-      if (extra != null) ...[const SizedBox(height: 14), extra],
-    ]);
-  }
+  /// Big number + delta, an optional note, an optional extra (legend).
+  Widget _stats(ColorScheme cs, bool sm, Widget number, double? delta, String? note, [Widget? extra]) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+            number,
+            const SizedBox(width: 10),
+            _Delta(delta),
+          ]),
+        ),
+        if (note != null) ...[
+          const SizedBox(height: 8),
+          Text(note, style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
+        ],
+        if (extra != null) ...[const SizedBox(height: 12), extra],
+      ]);
 
-  Widget _split(bool sm, Widget stats, Widget chart) => sm
-      ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          stats,
-          const SizedBox(width: 20),
-          Expanded(child: SizedBox(height: 160, child: chart)),
-        ])
-      : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          stats,
+  Widget _split(bool sm, Widget header, Widget stats, Widget chart) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
           const SizedBox(height: 20),
-          SizedBox(height: 150, child: chart),
-        ]);
+          if (sm)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              stats,
+              const SizedBox(width: 20),
+              Expanded(child: SizedBox(height: 160, child: chart)),
+            ])
+          else ...[
+            stats,
+            const SizedBox(height: 16),
+            SizedBox(height: 150, child: chart),
+          ],
+        ],
+      );
 
-  Widget _headlineCard(bool sm, List<Color> colors) {
-    final h = widget.headline, cs = Theme.of(context).colorScheme;
+  Widget _headlineCard(bool sm) {
+    final h = widget.headline;
     return _Card(
       sm: sm,
       label: h.label,
-      child: _split(
+      color: blockIndigo,
+      builder: (cs) => _split(
         sm,
-        _stats(sm, h.label, _CountUp(h.value, _mono(sm ? 44 : 38, cs.onSurface)), h.delta, h.note),
-        _LineChart(series: h.series, caption: h.caption, colors: colors),
+        _Header(Icons.trending_up_rounded, h.label),
+        _stats(cs, sm, _CountUp(h.value, _num(sm ? 44 : 36, cs.onSurface)), h.delta, h.note),
+        _LineChart(series: h.series, caption: h.caption),
       ),
     );
   }
 
   Widget _wavesCard(bool sm) {
-    final d = widget.waves, cs = Theme.of(context).colorScheme;
-    Widget key(String text, Widget swatch) =>
-        Row(mainAxisSize: MainAxisSize.min, children: [swatch, const SizedBox(width: 6), Text(text)]);
-    Widget bar(List<Color> c) => Container(
-        width: 14, height: 2, decoration: BoxDecoration(borderRadius: BorderRadius.circular(2), gradient: LinearGradient(colors: c)));
-    final legend = DefaultTextStyle.merge(
-      style: TextStyle(fontSize: 12, letterSpacing: -.12, color: cs.onSurfaceVariant),
-      child: Wrap(spacing: 14, runSpacing: 6, children: [
-        key(d.topLabel, bar(_topColors)),
-        key(d.bottomLabel, bar(_bottomColors)),
-        if (d.top.length > 1 || d.bottom.length > 1)
-          key(d.priorLabel, bar([cs.onSurfaceVariant.withOpacity(.5), cs.onSurfaceVariant.withOpacity(.5)])),
-      ]),
-    );
+    final d = widget.waves;
     return _Card(
       sm: sm,
       label: d.label,
-      child: _split(
-        sm,
-        _stats(sm, d.label, _CountUp(d.count.toDouble(), _mono(sm ? 44 : 38, cs.onSurface), format: (v) => _int.format(v.round())),
-            d.delta, d.note, legend),
-        _WavesChart(data: d),
-      ),
+      color: blockForest,
+      accent: blockLime,
+      builder: (cs) {
+        Widget key(String text, Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(width: 14, height: 3, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 6),
+              Text(text),
+            ]);
+        final legend = DefaultTextStyle.merge(
+          style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+          child: Wrap(spacing: 14, runSpacing: 6, children: [
+            key(d.topLabel, cs.primary),
+            key(d.bottomLabel, cs.onSurface),
+            if (d.top.length > 1 || d.bottom.length > 1) key(d.priorLabel, cs.onSurface.withOpacity(.35)),
+          ]),
+        );
+        return _split(
+          sm,
+          _Header(Icons.calendar_view_week_outlined, d.label),
+          _stats(cs, sm, _CountUp(d.count.toDouble(), _num(sm ? 44 : 36, cs.onSurface), format: (v) => _int.format(v.round())),
+              d.delta, d.note, legend),
+          _WavesChart(data: d),
+        );
+      },
     );
   }
 
-  Widget _categoriesCard(bool sm) {
-    final d = widget.categories, cs = Theme.of(context).colorScheme;
-    final neutral = Color.lerp(cs.onSurfaceVariant, cs.surfaceContainerHighest, .55)!;
+  Widget _categoriesCard(bool sm, Color color) {
+    final d = widget.categories;
     final present = [for (final i in d.items) if (i.values.any((v) => v > 0)) i];
-    final title = Text(d.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -.34));
-    final legend = Wrap(spacing: 14, runSpacing: 6, children: [
-      for (final i in present)
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: i.color ?? neutral, borderRadius: BorderRadius.circular(2))),
-          const SizedBox(width: 6),
-          Text(i.name, style: TextStyle(fontSize: 12, letterSpacing: -.12, color: cs.onSurfaceVariant)),
-        ]),
-    ]);
-    final emerald = _dark(context) ? const Color(0xFF34D399) : const Color(0xFF10B981);
-
     return _Card(
       sm: sm,
       label: d.title,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (sm)
-          Row(children: [title, const SizedBox(width: 12), Expanded(child: Align(alignment: Alignment.centerRight, child: legend))])
-        else ...[title, const SizedBox(height: 12), legend],
-        const SizedBox(height: 10),
-        Row(children: [
-          for (var i = 0; i < d.periods.length; i++)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == _period,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => setState(() => _period = i),
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: i == _period ? emerald : cs.onSurfaceVariant.withOpacity(.6)),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(d.periods[i].label,
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: -.13)),
-                      ]),
-                      const SizedBox(height: 6),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          _CountUp(d.periods[i].total, _mono(sm ? 28 : 20, cs.onSurface)),
-                          if (sm) ...[const SizedBox(width: 6), _Delta(d.periods[i].delta, size: 12)],
-                        ]),
-                      ),
-                      if (sm && d.periods[i].compare.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(d.periods[i].compare,
-                            style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant.withOpacity(.8))),
-                      ],
-                    ]),
-                  ),
+      color: color,
+      builder: (cs) {
+        final neutral = Color.lerp(cs.onSurfaceVariant, cs.surface, .55)!;
+        final p = d.periods.isEmpty ? null : d.periods[_period.clamp(0, d.periods.length - 1)];
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _Header(Icons.donut_small_outlined, d.title),
+          const SizedBox(height: 16),
+          Pills(
+            items: [for (final p in d.periods) p.label],
+            value: _period,
+            onChanged: (i) => setState(() => _period = i),
+          ),
+          if (p != null) ...[
+            const SizedBox(height: 20),
+            _stats(cs, sm, _CountUp(p.total, _num(sm ? 36 : 32, cs.onSurface)), p.delta, p.compare.isEmpty ? null : p.compare),
+          ],
+          const SizedBox(height: 16),
+          _Treemap(data: d, period: _period, height: sm ? 340 : 280),
+          if (present.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Wrap(spacing: 14, runSpacing: 8, children: [
+              for (final i in present)
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: i.color ?? neutral, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Text(i.name, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                ]),
+            ]),
+          ],
+          if (d.columns != null) ...[
+            const SizedBox(height: 20),
+            Row(children: [
+              for (var i = 0; i < d.columns!.length; i++)
+                Expanded(
+                  flex: i == 0 ? 4 : 5,
+                  child: Text(d.columns![i],
+                      textAlign: i == 0 ? TextAlign.left : TextAlign.right,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
                 ),
+            ]),
+            const SizedBox(height: 8),
+            for (final (label, values) in d.rows)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant))),
+                child: Row(children: [
+                  Expanded(flex: 4, child: Text(label, style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant))),
+                  for (final v in values)
+                    Expanded(
+                      flex: 5,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: _num(14, cs.onSurface))),
+                        ),
+                      ),
+                    ),
+                ]),
               ),
-            ),
-        ]),
-        const SizedBox(height: 10),
-        _Treemap(data: d, period: _period, height: sm ? 340 : 300),
-        if (d.columns != null) ...[
-          const SizedBox(height: 18),
-          Row(children: [
-            for (var i = 0; i < d.columns!.length; i++)
-              Expanded(
-                flex: i == 0 ? 4 : 5,
-                child: Text(d.columns![i],
-                    textAlign: i == 0 ? TextAlign.left : TextAlign.right,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: cs.onSurfaceVariant)),
-              ),
-          ]),
+          ],
+        ]);
+      },
+    );
+  }
+
+  Widget _seasonCard(bool sm) {
+    final d = widget.seasonality;
+    return _Card(
+      sm: sm,
+      label: d.title,
+      color: blockLime,
+      builder: (cs) {
+        final header = _Header(Icons.calendar_month_outlined, d.title);
+        if (d.years.isEmpty) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            header,
+            const SizedBox(height: 40),
+            Center(child: Text('No expenses yet', style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant))),
+            const SizedBox(height: 40),
+          ]);
+        }
+        final y = d.years[_year.clamp(0, d.years.length - 1)];
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          header,
+          const SizedBox(height: 16),
+          Pills(items: [for (final y in d.years) y.label], value: _year, onChanged: (i) => setState(() => _year = i)),
           const SizedBox(height: 8),
-          for (final (label, values) in d.rows)
+          _Radar(values: y.values, axis: d.axis, year: y.label, color: cs.onSurface),
+          const SizedBox(height: 8),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (var i = 0; i < y.stats.length; i++) ...[
+              if (i > 0) const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(y.stats[i].label, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: _CountUp(y.stats[i].value, _num(sm ? 30 : 24, cs.onSurface)),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    _Delta(y.stats[i].delta, size: 12),
+                    if (y.stats[i].delta != null) const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(y.stats[i].note,
+                          overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                    ),
+                  ]),
+                ]),
+              ),
+            ],
+          ]),
+          const SizedBox(height: 16),
+          for (final (label, value) in y.rows)
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 11),
+              padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant))),
               child: Row(children: [
-                Expanded(
-                    flex: 4,
-                    child: Text(label, style: TextStyle(fontSize: 14, letterSpacing: -.14, color: cs.onSurfaceVariant))),
-                for (final v in values)
-                  Expanded(
-                    flex: 5,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(v, style: _mono(13, cs.onSurface))),
-                    ),
-                  ),
+                Expanded(child: Text(label, style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant))),
+                Text(value, style: _num(14, cs.onSurface)),
               ]),
             ),
-        ],
-      ]),
-    );
-  }
-
-  Widget _seasonCard(bool sm, Color radar) {
-    final d = widget.seasonality, cs = Theme.of(context).colorScheme;
-    final title = Text(d.title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, letterSpacing: -.34));
-    if (d.years.isEmpty) {
-      return _Card(
-        sm: sm,
-        label: d.title,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          title,
-          const SizedBox(height: 40),
-          Center(child: Text('No expenses yet', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant))),
-          const SizedBox(height: 40),
-        ]),
-      );
-    }
-    final y = d.years[_year.clamp(0, d.years.length - 1)];
-    return _Card(
-      sm: sm,
-      label: d.title,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            title,
-            _Segmented(items: [for (final y in d.years) y.label], value: _year, onChanged: (i) => setState(() => _year = i)),
-          ],
-        ),
-        const SizedBox(height: 6),
-        _Radar(values: y.values, axis: d.axis, year: y.label, color: radar),
-        const SizedBox(height: 8),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (var i = 0; i < y.stats.length; i++) ...[
-            if (i > 0) const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(y.stats[i].label, style: TextStyle(fontSize: 13, letterSpacing: -.13, color: cs.onSurfaceVariant)),
-                const SizedBox(height: 6),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: _CountUp(y.stats[i].value, _mono(sm ? 30 : 26, cs.onSurface)),
-                ),
-                const SizedBox(height: 6),
-                Row(children: [
-                  _Delta(y.stats[i].delta, size: 12),
-                  if (y.stats[i].delta != null) const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(y.stats[i].note,
-                        overflow: TextOverflow.ellipsis,
-                        style: _mono(12, cs.onSurfaceVariant.withOpacity(.8)).copyWith(height: 1.2)),
-                  ),
-                ]),
-              ]),
-            ),
-          ],
-        ]),
-        const SizedBox(height: 14),
-        for (final (label, value) in y.rows)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 11),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: cs.outlineVariant))),
-            child: Row(children: [
-              Expanded(child: Text(label, style: TextStyle(fontSize: 14, letterSpacing: -.14, color: cs.onSurfaceVariant))),
-              Text(value, style: _mono(14, cs.onSurface)),
-            ]),
-          ),
-      ]),
+        ]);
+      },
     );
   }
 }

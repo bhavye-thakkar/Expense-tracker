@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../services/sms_parser.dart';
 import '../services/sms_service.dart';
 import '../utils/constants.dart';
+import '../theme.dart';
 import '../utils/prefs.dart';
 
 const _lookback = Duration(days: 60);
@@ -154,7 +155,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(failed == 0
-          ? 'Imported ${picked.length} ${picked.length == 1 ? 'expense' : 'expenses'} 🎉'
+          ? 'Imported ${picked.length} ${picked.length == 1 ? 'expense' : 'expenses'}'
           : 'Imported ${picked.length - failed}, $failed failed. Try those again later.'),
     ));
     Navigator.pop(context, true);
@@ -165,7 +166,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
     final cs = Theme.of(context).colorScheme;
     final selected = _rows.where((r) => r.selected).length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Import from SMS 📩')),
+      appBar: AppBar(title: const Text('Import from SMS')),
       body: AnimatedSwitcher(duration: const Duration(milliseconds: 250), child: _body(cs)),
       bottomNavigationBar: _stage == _Stage.review && _rows.isNotEmpty
           ? SafeArea(
@@ -188,112 +189,118 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
       case _Stage.needPermission:
         return _permission(cs);
       case _Stage.scanning:
-        return _busy('🔍', 'Scanning your inbox…', 'Looking for bank & UPI payments from the last 60 days');
+        return _busy(blockPeriwinkle, Icons.search_rounded, 'Scanning your inbox', 'Bank and UPI payments from the last 60 days');
       case _Stage.sorting:
-        return _busy('✨', 'Sorting with Gemini…', 'Picking a category for each payment');
+        return _busy(blockLime, Icons.category_outlined, 'Sorting with Gemini', 'Picking a category for each payment');
       case _Stage.importing:
-        return _busy('📥', 'Adding $_done of ${_rows.where((r) => r.selected).length}…', 'Almost there');
+        return _busy(blockSalmon, Icons.download_rounded, 'Adding $_done of ${_rows.where((r) => r.selected).length}', 'Almost done');
       case _Stage.review:
         return _rows.isEmpty ? _allCaughtUp(cs) : _review(cs);
     }
   }
 
-  Widget _permission(ColorScheme cs) => ListView(key: const ValueKey('p'), padding: const EdgeInsets.all(24), children: [
+  Widget _permission(ColorScheme cs) => ListView(key: const ValueKey('p'), padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
+        const PageTitle('Read your bank SMS?',
+            under: 'Spendscape turns debit, card and UPI messages into expenses. You review each one first.'),
         const SizedBox(height: 20),
-        const Center(child: Text('📩', style: TextStyle(fontSize: 64))),
-        const SizedBox(height: 16),
-        Text('Let us read your bank SMS?',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 10),
-        Text(
-          'Spendscape finds debit, card and UPI payment messages and turns them into expenses for you. '
-          'You review everything before it\'s added.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: cs.onSurfaceVariant, height: 1.4),
-        ),
-        const SizedBox(height: 18),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              _bullet('🔒', 'Your messages are read on this phone only.'),
-              _bullet('🧾', 'Only "amount · merchant · method" is sent to sort categories.'),
-              _bullet('🙅', 'OTPs, promos and personal chats are skipped.'),
-            ]),
-          ),
-        ),
-        const SizedBox(height: 22),
+        _point(blockForest, Icons.lock_outline_rounded, 'Messages are read on this phone only.'),
+        const SizedBox(height: 12),
+        _point(blockLime, Icons.receipt_long_outlined, 'Only amount, merchant and method are sent to sort categories.'),
+        const SizedBox(height: 12),
+        _point(blockPeriwinkle, Icons.block_rounded, 'OTPs, promos and personal chats are skipped.'),
+        const SizedBox(height: 24),
         ElevatedButton(onPressed: _askPermission, child: const Text('Allow SMS access')),
       ]);
 
-  Widget _bullet(String e, String t) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(e, style: const TextStyle(fontSize: 18)),
-          const SizedBox(width: 10),
-          Expanded(child: Text(t, style: const TextStyle(height: 1.35))),
+  Widget _point(Color color, IconData icon, String text) => Block(
+        color: color,
+        child: Row(children: [
+          IconRing(icon),
+          const SizedBox(width: 14),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.3))),
         ]),
       );
 
-  Widget _busy(String emoji, String title, String sub) => Center(
+  Widget _busy(Color color, IconData icon, String title, String sub) => Padding(
         key: ValueKey(title),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(emoji, style: const TextStyle(fontSize: 52)),
-          const SizedBox(height: 14),
-          Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 6),
-          Text(sub, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 20),
-          const SizedBox(width: 140, child: LinearProgressIndicator()),
-        ]),
+        padding: const EdgeInsets.all(20),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Block(
+            color: color,
+            padding: const EdgeInsets.all(24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              IconRing(icon),
+              const SizedBox(height: 40),
+              Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.6)),
+              const SizedBox(height: 4),
+              Text(sub, style: const TextStyle(fontSize: 14)),
+              const SizedBox(height: 20),
+              LinearProgressIndicator(
+                color: inkOn(color),
+                backgroundColor: inkOn(color).withOpacity(.15),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ]),
+          ),
+        ),
       );
 
-  Widget _allCaughtUp(ColorScheme cs) => Center(
+  Widget _allCaughtUp(ColorScheme cs) => Padding(
         key: const ValueKey('none'),
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🎉', style: TextStyle(fontSize: 56)),
-            const SizedBox(height: 12),
-            Text("You're all caught up",
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Text('No new bank or UPI payments in your SMS from the last 60 days.',
-                textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-          ]),
+        padding: const EdgeInsets.all(20),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Block(
+            color: blockLime,
+            padding: const EdgeInsets.all(24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: const [
+              IconRing(Icons.done_all_rounded),
+              SizedBox(height: 40),
+              Text('All caught up', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.6)),
+              SizedBox(height: 4),
+              Text('No new bank or UPI payments in your SMS from the last 60 days.', style: TextStyle(fontSize: 14)),
+            ]),
+          ),
         ),
       );
 
   Widget _review(ColorScheme cs) {
     final total = _rows.where((r) => r.selected).fold(0.0, (s, r) => s + r.t.amount);
-    return ListView(key: const ValueKey('r'), padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), children: [
-      Text('Found ${_rows.length} ${_rows.length == 1 ? 'payment' : 'payments'} · ${money(total)} selected',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+    return ListView(key: const ValueKey('r'), padding: const EdgeInsets.fromLTRB(20, 8, 20, 16), children: [
+      PageTitle('${_rows.length} ${_rows.length == 1 ? 'payment' : 'payments'}', under: '${money(total)} selected'),
       if (_note != null) ...[
         const SizedBox(height: 6),
-        Text(_note!, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
+        Text(_note!, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
       ],
-      const SizedBox(height: 12),
+      const SizedBox(height: 16),
       for (final r in _rows)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Card(
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
-              borderRadius: BorderRadius.circular(22),
               onTap: () => setState(() => r.selected = !r.selected),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 10, 12, 10),
+                padding: const EdgeInsets.fromLTRB(8, 12, 16, 12),
                 child: Row(children: [
-                  Checkbox(value: r.selected, onChanged: (v) => setState(() => r.selected = v ?? false)),
+                  Checkbox(
+                    value: r.selected,
+                    shape: const CircleBorder(),
+                    activeColor: cs.onSurface,
+                    checkColor: cs.surface,
+                    onChanged: (v) => setState(() => r.selected = v ?? false),
+                  ),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(r.t.merchant,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 3),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
                       Text('${friendlyDate(r.t.date)} · ${r.t.paymentMethod}',
-                          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5)),
-                      const SizedBox(height: 6),
+                          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+                      const SizedBox(height: 8),
                       PopupMenuButton<String>(
                         tooltip: 'Change category',
                         onSelected: (c) => setState(() {
@@ -301,23 +308,30 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
                           r.byGemini = false;
                         }),
                         itemBuilder: (_) => [
-                          for (final c in _categories) PopupMenuItem(value: c, child: Text('${emojiFor(c)}  $c')),
+                          for (final c in _categories)
+                            PopupMenuItem(
+                              value: c,
+                              child: Row(children: [Icon(iconFor(c), size: 20), const SizedBox(width: 12), Text(c)]),
+                            ),
                         ],
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: cs.primaryContainer,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${emojiFor(r.category)} ${r.category}${r.byGemini ? '  ✨' : ''}  ▾',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: cs.onPrimaryContainer),
-                          ),
+                          padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+                          decoration: ShapeDecoration(color: colorFor(r.category), shape: const StadiumBorder()),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(iconFor(r.category), size: 16, color: inkOn(colorFor(r.category))),
+                            const SizedBox(width: 6),
+                            Text(
+                              r.byGemini ? '${r.category} · by Gemini' : r.category,
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13, color: inkOn(colorFor(r.category))),
+                            ),
+                            Icon(Icons.arrow_drop_down_rounded, size: 20, color: inkOn(colorFor(r.category))),
+                          ]),
                         ),
                       ),
                     ]),
                   ),
-                  Text('-${money(r.t.amount)}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text('-${money(r.t.amount)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ]),
               ),
             ),

@@ -34,7 +34,7 @@ Widget _bento({bool empty = false}) => AnalyticsBento(
             ? const []
             : const [
                 BentoItem('Food', [80, 420, 5100], color: Color(0xFFFF5A1F)),
-                BentoItem('Shopping', [60, 310, 3900], color: Color(0xFF8B3DFF), lightInk: true),
+                BentoItem('Shopping', [60, 310, 3900], color: Color(0xFF8B3DFF)),
                 BentoItem('Bills', [0, 300, 3600], color: Color(0xFFFFB800)),
                 BentoItem('Transportation', [40, 160, 1700], color: Color(0xFF22D3EE)),
                 BentoItem('Health', [20.5, 60.25, 700], color: Color(0xFF7CFF5B)),

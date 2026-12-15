@@ -65,7 +65,7 @@ class _JoinGroupScreenState extends State<JoinGroupScreen> {
         final group = _searchResults[index];
         return ListTile(
           title: Text(group.name),
-          subtitle: Text('Created on ${DateFormat('MMM dd, yyyy').format(group.createdAt)}'),
+          subtitle: Text('Created ${DateFormat('d MMM yyyy').format(group.createdAt)}'),
           trailing: ElevatedButton(
             onPressed: _isLoading ? null : () => _joinGroup(group.id),
             child: const Text('Join'),
@@ -79,7 +79,7 @@ class _JoinGroupScreenState extends State<JoinGroupScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Join Group'),
+        title: const Text('Join a group'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
@@ -91,7 +91,6 @@ class _JoinGroupScreenState extends State<JoinGroupScreen> {
               controller: _searchController,
               decoration: const InputDecoration(
                 labelText: 'Group Name',
-                border: OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 16),
