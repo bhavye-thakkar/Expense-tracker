@@ -259,7 +259,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   // Statistics Tab
                   BentoBackdrop(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+                      padding: EdgeInsets.fromLTRB(16, 20, 16, 32 + MediaQuery.of(context).padding.bottom),
                       child: AnalyticsBento(
                         headline: _spending(now),
                         waves: _activity(now),

@@ -31,9 +31,12 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     ApiService.changes.addListener(_loadExpenses);
     Prefs.currency.addListener(_rebuild);
-    _loadExpenses();
-    _loadProfile();
-    _checkSms();
+    // after the first frame: _loadExpenses may navigate to login, which can't happen inside initState
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadExpenses();
+      _loadProfile();
+      _checkSms();
+    });
   }
 
   @override
@@ -168,10 +171,13 @@ class _HomeScreenState extends State<HomeScreen> {
               if (_isLoading)
                 const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
               else if (_expenses.isEmpty)
-                SliverFillRemaining(hasScrollBody: false, child: _empty(cs))
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom), child: _empty(cs)),
+                )
               else
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.of(context).padding.bottom),
                   sliver: SliverList.builder(
                     itemCount: _expenses.length,
                     itemBuilder: (context, i) => _FadeIn(
