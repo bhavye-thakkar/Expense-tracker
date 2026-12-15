@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600" role="img" aria-label="Spendscape logo">
+  <rect width="600" height="600" rx="96" fill="#268468"/>
+  <g transform="translate(150 100) scale(3)" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M22 46 C26 34 40 28 52 29 L60 30 L69 22 L72 36 C78 39 82 43 84 47 L89 47 L89 60 L83 61 C80 66 76 69 72 71 L72 82 L62 82 L61 76 L42 76 L41 82 L31 82 L30 72 C22 66 20 56 22 46 Z" stroke-width="4.6"/>
+    <path d="M22 52 C15 52 12 47 14 41" stroke-width="4.6"/>
+    <path d="M36 37 L49 37" stroke-width="4.6"/>
+    <circle cx="42" cy="17" r="6.5" stroke-width="4.6"/>
+    <path d="M49 51 C47 48.5 39 48.5 39 53.5 C39 58 49 56.5 49 61.5 C49 66.5 40.5 66.5 39 63.5" stroke-width="3.6"/>
+    <path d="M44 46.5 L44 68.5" stroke-width="3.6"/>
+    <circle cx="75" cy="46.5" r="2.8" fill="#fff" stroke="none"/>
+  </g>
+  <text x="300" y="468" text-anchor="middle" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="64" font-weight="700" letter-spacing="-1" fill="#fff">Spendscape</text>
+</svg>
