@@ -291,9 +291,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                       const IconRing(Icons.calendar_today_outlined),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Text(DateFormat('EEEE, d MMMM').format(_selectedDate),
+                        child: Text(DateFormat('EEEE, d MMM').format(_selectedDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                       ),
+                      const SizedBox(width: 12),
                       Text('Change', style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
                     ]),
                   ),
@@ -395,8 +398,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               if (_repeat != repeatChoices.first)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text('Next: ${_nextDates().join('  ·  ')}',
-                      style: mono(13, color: Bento.of(context).accent, weight: FontWeight.w500)),
+                  child: Wrap(spacing: 12, runSpacing: 4, children: [
+                    Text('Next', style: mono(13, color: cs.onSurfaceVariant, weight: FontWeight.w500)),
+                    for (final d in _nextDates())
+                      Text(d, style: mono(13, color: Bento.of(context).accent, weight: FontWeight.w500)),
+                  ]),
                 ),
               const SizedBox(height: 24),
               const Text('Tags', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
