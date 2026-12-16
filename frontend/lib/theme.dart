@@ -19,15 +19,101 @@ const blockBlack = Color(0xFF111111);
 /// Black or white text, whichever reads on [bg].
 Color inkOn(Color bg) => bg.computeLuminance() > .35 ? blockBlack : Colors.white;
 
-/// White page, near-black type, big bold titles, pill controls, 24dp blocks, no shadows or gradients.
+/// The app's look (from the Cards tab's bento): neutral tiles with a hairline border on a near-black page (or
+/// near-white in Light), lime and lilac accents, mono figures. Read it with [Bento.of].
+@immutable
+class Bento extends ThemeExtension<Bento> {
+  const Bento({
+    required this.bg,
+    required this.tile,
+    required this.line,
+    required this.fg,
+    required this.muted,
+    required this.accent,
+    required this.accent2,
+  });
+
+  final Color bg, tile, line, fg, muted;
+
+  /// Lines, bars and highlighted text: lime on dark, a readable olive on light. Solid tiles use [blockLime].
+  final Color accent;
+  final Color accent2; // lilac
+
+  /// Text on a solid lime tile.
+  static const ink = Color(0xFF233210);
+
+  static const dark = Bento(
+    bg: Color(0xFF0B0B0E),
+    tile: Color(0xFF15151A),
+    line: Color(0xFF27272E),
+    fg: Color(0xFFF4F4F5),
+    muted: Color(0xFF8E8E99),
+    accent: blockLime,
+    accent2: Color(0xFFB9A2F0),
+  );
+  static const light = Bento(
+    bg: Color(0xFFF3F3F5),
+    tile: Colors.white,
+    line: Color(0xFFE3E3E8),
+    fg: Color(0xFF111114),
+    muted: Color(0xFF6B6B76),
+    accent: Color(0xFF5F7D00),
+    accent2: Color(0xFF7B5CD6),
+  );
+
+  static Bento of(BuildContext context) => Theme.of(context).extension<Bento>() ?? dark;
+
+  /// A block color as an accent that reads on a tile (the dark ones are lifted).
+  Color tint(Color block) => switch (block) {
+        blockIndigo => const Color(0xFF9DA2FF),
+        blockForest => const Color(0xFF41D19C),
+        blockBlack => fg,
+        _ => block,
+      };
+
+  @override
+  Bento copyWith({Color? bg, Color? tile, Color? line, Color? fg, Color? muted, Color? accent, Color? accent2}) =>
+      Bento(
+        bg: bg ?? this.bg,
+        tile: tile ?? this.tile,
+        line: line ?? this.line,
+        fg: fg ?? this.fg,
+        muted: muted ?? this.muted,
+        accent: accent ?? this.accent,
+        accent2: accent2 ?? this.accent2,
+      );
+
+  @override
+  Bento lerp(Bento? other, double t) => other == null
+      ? this
+      : Bento(
+          bg: Color.lerp(bg, other.bg, t)!,
+          tile: Color.lerp(tile, other.tile, t)!,
+          line: Color.lerp(line, other.line, t)!,
+          fg: Color.lerp(fg, other.fg, t)!,
+          muted: Color.lerp(muted, other.muted, t)!,
+          accent: Color.lerp(accent, other.accent, t)!,
+          accent2: Color.lerp(accent2, other.accent2, t)!,
+        );
+}
+
+/// Figures in the bento's mono face (tabular, so columns of money line up).
+TextStyle mono(double size, {Color? color, FontWeight weight = FontWeight.w600}) => TextStyle(
+      fontFamily: 'monospace',
+      fontSize: size,
+      fontWeight: weight,
+      color: color,
+      height: 1.1,
+      letterSpacing: size >= 22 ? -0.04 * size : 0,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+/// Bento pages: neutral tiles on a near-black (or near-white) page, pill controls, 26dp corners, no shadows.
 /// All sizes are logical pixels (dp).
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final fg = dark ? const Color(0xFFF5F5F5) : blockBlack;
-  final bg = dark ? const Color(0xFF0E0E0E) : Colors.white;
-  final muted = dark ? const Color(0xFF1C1C1C) : const Color(0xFFF2F2F2);
-  final mutedFg = dark ? const Color(0xFF9A9A9A) : const Color(0xFF6E6E6E);
-  final border = dark ? const Color(0xFF2E2E2E) : const Color(0xFFE3E3E3);
+  final b = dark ? Bento.dark : Bento.light;
+  final fg = b.fg, bg = b.bg, muted = b.tile, mutedFg = b.muted, border = b.line;
   final scheme = ColorScheme.fromSeed(seedColor: brandGreen, brightness: brightness).copyWith(
     primary: fg,
     onPrimary: bg,
@@ -59,6 +145,7 @@ ThemeData buildTheme(Brightness brightness) {
   final base = ThemeData(useMaterial3: true, brightness: brightness);
 
   return base.copyWith(
+    extensions: [b],
     colorScheme: scheme,
     scaffoldBackgroundColor: bg,
     canvasColor: bg,
@@ -87,15 +174,15 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: border)),
     ),
     listTileTheme: ListTileThemeData(iconColor: fg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: muted,
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      border: field(),
-      enabledBorder: field(),
+      border: field(BorderSide(color: border)),
+      enabledBorder: field(BorderSide(color: border)),
       focusedBorder: field(BorderSide(color: fg, width: 1.5)),
       errorBorder: field(BorderSide(color: scheme.error)),
       focusedErrorBorder: field(BorderSide(color: scheme.error, width: 1.5)),
@@ -166,13 +253,13 @@ ThemeData buildTheme(Brightness brightness) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     dialogTheme: DialogTheme(
-      backgroundColor: bg,
+      backgroundColor: muted,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: bg,
+      backgroundColor: muted,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       showDragHandle: true,
@@ -180,8 +267,8 @@ ThemeData buildTheme(Brightness brightness) {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
     popupMenuTheme: PopupMenuThemeData(
-        color: bg, elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: fg, linearTrackColor: muted),
+        color: muted, elevation: 2, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: b.accent, linearTrackColor: border),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStatePropertyAll(bg),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? fg : border),
@@ -190,7 +277,7 @@ ThemeData buildTheme(Brightness brightness) {
   );
 }
 
-/// Outline icon in a thin ring, the way WristCraft marks every card and row.
+/// Icon on a soft disc in its block's tint (a thin ring on a solid lime block).
 class IconRing extends StatelessWidget {
   const IconRing(this.icon, {super.key, this.color, this.size = 40});
   final IconData icon;
@@ -199,14 +286,29 @@ class IconRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
+    final tint = color ?? _Tint.of(context);
+    final ink = DefaultTextStyle.of(context).style.color ?? Theme.of(context).colorScheme.onSurface;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.withOpacity(.35))),
-      child: Icon(icon, size: size * .5, color: c),
+      decoration: tint == null
+          ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink.withOpacity(.35)))
+          : BoxDecoration(shape: BoxShape.circle, color: tint.withOpacity(dark ? .16 : .4)),
+      child: Icon(icon, size: size * .5, color: tint != null && dark ? tint : ink),
     );
   }
+}
+
+/// The accent of the [Block] around, for its [IconRing].
+class _Tint extends InheritedWidget {
+  const _Tint({required this.color, required super.child});
+  final Color color;
+
+  static Color? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_Tint>()?.color;
+
+  @override
+  bool updateShouldNotify(_Tint old) => old.color != color;
 }
 
 /// Round 48dp button for the top of a page (notifications, profile, back).
@@ -228,14 +330,15 @@ class RoundButton extends StatelessWidget {
       child: Pressable(child: Badge(
         isLabelVisible: badge > 0,
         label: Text('$badge'),
-        backgroundColor: blockIndigo,
+        backgroundColor: Bento.of(context).accent2,
         child: Material(
           color: bg,
           shape: const CircleBorder(),
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
-            child: SizedBox(width: 48, height: 48, child: Icon(icon, size: 24, color: inkOn(bg))),
+            child: SizedBox(
+                width: 48, height: 48, child: Icon(icon, size: 24, color: fill == null ? cs.onSurface : inkOn(bg))),
           ),
         ),
       )),
@@ -264,7 +367,8 @@ class PageTitle extends StatelessWidget {
   }
 }
 
-/// Flat colored block with 24dp corners; text and icons inside take the readable ink.
+/// A bento tile with 26dp corners and a hairline border; [color] becomes its icons' tint. A [blockLime] block
+/// is a solid lime tile with dark ink, the page's highlight.
 class Block extends StatelessWidget {
   const Block({super.key, required this.color, required this.child, this.onTap, this.padding = const EdgeInsets.all(20)});
   final Color color;
@@ -274,10 +378,12 @@ class Block extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = inkOn(color);
+    final b = Bento.of(context), solid = color == blockLime;
+    final ink = solid ? Bento.ink : b.fg;
     final block = Material(
-      color: color,
-      borderRadius: BorderRadius.circular(24),
+      color: solid ? blockLime : b.tile,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(26), side: solid ? BorderSide.none : BorderSide(color: b.line)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -285,7 +391,10 @@ class Block extends StatelessWidget {
           padding: padding,
           child: IconTheme.merge(
             data: IconThemeData(color: ink),
-            child: DefaultTextStyle.merge(style: TextStyle(color: ink), child: child),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(color: ink),
+              child: solid ? child : _Tint(color: b.tint(color), child: child),
+            ),
           ),
         ),
       ),
@@ -310,7 +419,7 @@ class LabelValue extends StatelessWidget {
       Text(value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ink, letterSpacing: -.2)),
+          style: mono(16, color: ink)),
     ]);
     if (icon == null) return text;
     return Row(children: [IconRing(icon!, size: 36), const SizedBox(width: 12), Flexible(child: text)]);

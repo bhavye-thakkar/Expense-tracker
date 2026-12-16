@@ -27,26 +27,21 @@ import 'sms_import_screen.dart';
 // onchain activity -> recent payments.
 // ---------------------------------------------------------------------------------------------------------------
 
-const _bg = Color(0xFF0B0B0E);
-const _tile = Color(0xFF15151A);
-const _line = Color(0xFF27272E);
-const _fg = Color(0xFFF4F4F5);
-const _muted = Color(0xFF8E8E99);
-const _accent = blockLime;
-const _accent2 = Color(0xFFB9A2F0);
-const _ink = Color(0xFF233210); // dark olive, on the lime tile
+// Colors come from the app theme (see Bento in theme.dart), so this tab follows Light / Dark like every other.
+Bento _b = Bento.dark; // set at the top of the builds below
+Color get _bg => _b.bg;
+Color get _tile => _b.tile;
+Color get _line => _b.line;
+Color get _fg => _b.fg;
+Color get _muted => _b.muted;
+Color get _accent => _b.accent;
+Color get _accent2 => _b.accent2;
+const _ink = Bento.ink; // on the solid lime tile
 const _ease = Cubic(0.22, 1, 0.36, 1);
 const _spring = Cubic(0.34, 1.35, 0.64, 1);
 
-TextStyle _mono(double size, {Color color = _fg, FontWeight weight = FontWeight.w600}) => TextStyle(
-      fontFamily: 'monospace',
-      fontSize: size,
-      fontWeight: weight,
-      color: color,
-      height: 1.1,
-      letterSpacing: size >= 22 ? -0.04 * size : 0,
-      fontFeatures: const [ui.FontFeature.tabularFigures()],
-    );
+TextStyle _mono(double size, {Color? color, FontWeight weight = FontWeight.w600}) =>
+    mono(size, color: color ?? _fg, weight: weight);
 
 bool _still(BuildContext c) => MediaQuery.maybeDisableAnimationsOf(c) ?? false;
 Duration _dur(BuildContext c, int ms) => _still(c) ? Duration.zero : Duration(milliseconds: ms);
@@ -162,6 +157,7 @@ class _CardsScreenState extends State<CardsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final name = ((_api.me?['full_name'] as String?) ?? '').trim().split(' ').first;
     final now = DateTime.now();
     final tiles = <Widget>[
@@ -176,7 +172,7 @@ class _CardsScreenState extends State<CardsScreen> {
       _activity(),
     ];
     return Theme(
-      data: buildTheme(Brightness.dark).copyWith(scaffoldBackgroundColor: _bg), // sheets and dialogs here are dark too
+      data: Theme.of(context), // the app's own Light / Dark bento
       child: Scaffold(
         backgroundColor: _bg,
         body: SafeArea(
@@ -191,7 +187,7 @@ class _CardsScreenState extends State<CardsScreen> {
               children: [
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   _chip(Row(mainAxisSize: MainAxisSize.min, children: [
-                    const _Dot(_accent),
+                    _Dot(_accent),
                     const SizedBox(width: 8),
                     Text(DateFormat('MMMM').format(now),
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
@@ -202,7 +198,7 @@ class _CardsScreenState extends State<CardsScreen> {
                 ]),
                 const SizedBox(height: 12),
                 if (!_loaded)
-                  const Padding(
+                  Padding(
                       padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(color: _accent)))
                 else
                   for (final t in tiles) Padding(padding: const EdgeInsets.only(bottom: 12), child: Entrance(child: t)),
@@ -218,7 +214,7 @@ class _CardsScreenState extends State<CardsScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: ShapeDecoration(
             color: fill, shape: StadiumBorder(side: BorderSide(color: fill == null ? _line : Colors.transparent))),
-        child: DefaultTextStyle.merge(style: const TextStyle(color: _fg), child: child),
+        child: DefaultTextStyle.merge(style: TextStyle(color: _fg), child: child),
       );
 
   // Hero: greeting, spent this month, 30 days of daily spend.
@@ -230,13 +226,13 @@ class _CardsScreenState extends State<CardsScreen> {
     return _Tile(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text.rich(
-          TextSpan(text: 'Hey, ', children: [TextSpan(text: name, style: const TextStyle(color: _accent))]),
+          TextSpan(text: 'Hey, ', children: [TextSpan(text: name, style: TextStyle(color: _accent))]),
           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w600, letterSpacing: -.8, height: 1.1),
         ),
         const SizedBox(height: 4),
-        const Text('Here’s your money month at a glance.', style: TextStyle(fontSize: 14, color: _muted)),
+        Text('Here’s your money month at a glance.', style: TextStyle(fontSize: 14, color: _muted)),
         const SizedBox(height: 20),
-        const Text('Spent this month', style: TextStyle(fontSize: 12, color: _muted)),
+        Text('Spent this month', style: TextStyle(fontSize: 12, color: _muted)),
         const SizedBox(height: 6),
         _CountUp(month, _mono(36)),
         const SizedBox(height: 6),
@@ -247,7 +243,7 @@ class _CardsScreenState extends State<CardsScreen> {
                     '${pct == null ? '' : ' (${pct.abs().toStringAsFixed(1)}%)'}',
                 style: TextStyle(color: change <= 0 ? _accent : _accent2),
               ),
-              const TextSpan(text: ' vs last month so far', style: TextStyle(color: _muted)),
+              TextSpan(text: ' vs last month so far', style: TextStyle(color: _muted)),
             ]),
             style: _mono(12, weight: FontWeight.w500)),
         const SizedBox(height: 22),
@@ -256,49 +252,110 @@ class _CardsScreenState extends State<CardsScreen> {
     );
   }
 
-  /// The card stack: cards and accounts from bank SMS (balance or limit from the newest SMS), else how this
-  /// month's money went out by payment method.
+  /// The card stack: cards and accounts from bank SMS, by bank and kind (balance or limit from the newest SMS),
+  /// else how money went out by payment method. Tapping the front one shows its own spending.
   List<_Face> _faces(DateTime now) {
     const looks = [
       (Color(0xFFF2B98A), Color(0xFFE0785F), Color(0xFF3A1D12)),
       (Color(0xFFCDB9F6), Color(0xFF8E6CE0), Color(0xFF221536)),
-      (_accent, Color(0xFF41D19C), Color(0xFF16300F)),
+      (blockLime, Color(0xFF41D19C), Color(0xFF16300F)),
     ];
     final faces = <_Face>[];
     if (_accounts.isNotEmpty) {
       for (final a in _accounts.take(3)) {
-        final when = friendlyDate(a.seen); // "used today", but "used Sunday"
+        final when = a.seen == null ? '' : friendlyDate(a.seen!); // "used today", but "used Sunday"
         faces.add(_Face(
           label: a.bank,
-          number: a.last4,
+          kind: a.kind,
           holder: '${a.kind} · used ${when == 'Today' || when == 'Yesterday' ? when.toLowerCase() : when}',
           balance:
               a.balance == null ? null : '${a.kind == 'Credit card' ? 'Limit ' : ''}${money(a.balance!, decimals: 0)}',
+          items: [for (final t in a.debits) (name: t.merchant, amount: t.amount, date: t.date)],
         ));
       }
     } else {
-      final byMethod = <String, List<Expense>>{};
-      for (final e in _expenses.where((e) => _sameMonth(e.date, now))) {
+      final since = now.subtract(const Duration(days: 90)), byMethod = <String, List<Expense>>{};
+      for (final e in _expenses.reversed.where((e) => e.date.isAfter(since))) {
         byMethod.putIfAbsent(e.paymentMethod, () => []).add(e);
       }
       final top = byMethod.entries.toList()..sort((a, b) => _sum(b.value).compareTo(_sum(a.value)));
       for (final m in top.take(3)) {
+        final month = m.value.where((e) => _sameMonth(e.date, now));
         faces.add(_Face(
-            label: m.key,
-            number: '',
-            holder: '${m.value.length} ${m.value.length == 1 ? 'payment' : 'payments'} this month',
-            balance: money(_sum(m.value), decimals: 0)));
+          label: m.key,
+          kind: 'Paid by',
+          holder: '${month.length} ${month.length == 1 ? 'payment' : 'payments'} this month',
+          balance: money(_sum(month), decimals: 0),
+          items: [
+            for (final e in m.value)
+              (name: e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''), amount: e.amount, date: e.date)
+          ],
+        ));
       }
       if (faces.isEmpty) {
-        faces.add(const _Face(label: 'Your cards', number: '', holder: 'Allow SMS and your cards show up here'));
+        faces.add(const _Face(label: 'Your cards', kind: '', holder: 'Allow SMS and your cards show up here'));
       }
     }
     // most used in front (last), each with its own colors
     return [
       for (var i = faces.length - 1; i >= 0; i--)
         faces[i].look(looks[(faces.length - 1 - i) % looks.length],
-            onTap: _accounts.isEmpty && _expenses.isEmpty ? _openSms : null)
+            onTap: faces[i].kind.isEmpty ? _openSms : () => _showSpend(faces[i], now))
     ];
+  }
+
+  /// One card's (or payment method's) own spending: this month, the last 90 days, and each payment.
+  void _showSpend(_Face f, DateTime now) {
+    HapticFeedback.selectionClick();
+    final month = f.items.where((i) => _sameMonth(i.date, now)).toList();
+    double total(Iterable<_Pay> xs) => xs.fold(0.0, (s, i) => s + i.amount);
+    Widget stat(String k, double v, int n) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(k, style: TextStyle(fontSize: 12, color: _muted)),
+            const SizedBox(height: 4),
+            Text(money(v, decimals: 0), style: _mono(22)),
+            Text('$n ${n == 1 ? 'payment' : 'payments'}', style: _mono(11, color: _muted, weight: FontWeight.w400)),
+          ]),
+        );
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .7,
+        maxChildSize: .92,
+        builder: (ctx, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
+          Text(f.label, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -.4, color: _fg)),
+          const SizedBox(height: 2),
+          Text(f.holder, style: TextStyle(fontSize: 13, color: _muted)),
+          const SizedBox(height: 20),
+          Row(children: [stat('This month', total(month), month.length), stat('Last 90 days', total(f.items), f.items.length)]),
+          const SizedBox(height: 16),
+          Divider(color: _line),
+          if (f.items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text('No payments from it in the last 90 days.', style: TextStyle(color: _muted)),
+            ),
+          for (final i in f.items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(i.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _fg)),
+                    Text(friendlyDate(i.date), style: TextStyle(fontSize: 12, color: _muted)),
+                  ]),
+                ),
+                Text('−${money(i.amount)}', style: _mono(14, weight: FontWeight.w500)),
+              ]),
+            ),
+        ]),
+      ),
+    );
   }
 
   void _openSms() => Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsImportScreen()));
@@ -317,7 +374,7 @@ class _CardsScreenState extends State<CardsScreen> {
     return _Tile(
       title: 'Where it went',
       child: parts.isEmpty
-          ? const Text('Nothing spent this month yet.', style: TextStyle(color: _muted))
+          ? Text('Nothing spent this month yet.', style: TextStyle(color: _muted))
           : _Allocation(parts: parts),
     );
   }
@@ -343,7 +400,7 @@ class _CardsScreenState extends State<CardsScreen> {
         Text('spent today', style: _mono(11, color: _muted, weight: FontWeight.w400)),
         const SizedBox(height: 20),
         if (range == null)
-          const Text('Spend on a few more days and your usual range shows up here.',
+          Text('Spend on a few more days and your usual range shows up here.',
               style: TextStyle(color: _muted, fontSize: 13))
         else
           _RangeBar(lo: range.$1, hi: range.$2, value: today),
@@ -352,7 +409,7 @@ class _CardsScreenState extends State<CardsScreen> {
             TextSpan(text: 'Biggest day this month ', children: [
               TextSpan(text: money(biggest, decimals: 0), style: _mono(12).copyWith(color: _fg)),
             ]),
-            style: const TextStyle(fontSize: 12, color: _muted)),
+            style: TextStyle(fontSize: 12, color: _muted)),
       ]),
     );
   }
@@ -364,7 +421,7 @@ class _CardsScreenState extends State<CardsScreen> {
     final last = recent.isEmpty ? null : recent.last;
     Widget stat(String k, String v) => Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(k, style: const TextStyle(fontSize: 11, color: _muted)),
+            Text(k, style: TextStyle(fontSize: 11, color: _muted)),
             const SizedBox(height: 3),
             Text(v, style: _mono(13), maxLines: 1, overflow: TextOverflow.ellipsis),
           ]),
@@ -387,7 +444,7 @@ class _CardsScreenState extends State<CardsScreen> {
         const SizedBox(height: 16),
         SizedBox(height: 64, child: _StreamBars(amounts: [for (final e in recent) e.amount], newest: last?.id)),
         const SizedBox(height: 14),
-        const Divider(height: 1, color: _line),
+        Divider(height: 1, color: _line),
         const SizedBox(height: 12),
         Row(children: [
           stat('Avg payment', month.isEmpty ? '—' : money(_sum(month) / month.length, decimals: 0)),
@@ -418,7 +475,7 @@ class _CardsScreenState extends State<CardsScreen> {
     return _Tile(
       title: 'Recent activity',
       child: recent.isEmpty
-          ? const Text('No payments yet.', style: TextStyle(color: _muted))
+          ? Text('No payments yet.', style: TextStyle(color: _muted))
           : Column(children: [
               for (final e in recent)
                 Entrance(
@@ -438,12 +495,12 @@ class _CardsScreenState extends State<CardsScreen> {
                           Text(e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _fg)),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _fg)),
                           const SizedBox(height: 2),
                           Text('${e.category} · ${friendlyDate(e.date)}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11, color: _muted)),
+                              style: TextStyle(fontSize: 11, color: _muted)),
                         ]),
                       ),
                       const SizedBox(width: 8),
@@ -474,7 +531,7 @@ class _Tile extends StatelessWidget {
         decoration:
             BoxDecoration(color: _tile, borderRadius: BorderRadius.circular(26), border: Border.all(color: _line)),
         child: DefaultTextStyle.merge(
-          style: const TextStyle(color: _fg),
+          style: TextStyle(color: _fg),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (title != null || action != null)
               Padding(
@@ -482,7 +539,7 @@ class _Tile extends StatelessWidget {
                 child: Row(children: [
                   Expanded(
                       child: Text(title ?? '',
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _muted))),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _muted))),
                   if (action != null) action!,
                 ]),
               ),
@@ -572,7 +629,7 @@ class _Pills extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.all(2),
-        decoration: const ShapeDecoration(shape: StadiumBorder(side: BorderSide(color: _line))),
+        decoration: ShapeDecoration(shape: StadiumBorder(side: BorderSide(color: _line))),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           for (final o in options)
             Semantics(
@@ -589,7 +646,7 @@ class _Pills extends StatelessWidget {
                   duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                   decoration:
-                      ShapeDecoration(color: o == value ? _fg : Colors.transparent, shape: const StadiumBorder()),
+                      ShapeDecoration(color: o == value ? _fg : Colors.transparent, shape: StadiumBorder()),
                   child: Text(o, style: _mono(11, color: o == value ? _bg : _muted, weight: FontWeight.w500)),
                 ),
               ),
@@ -619,6 +676,7 @@ class _SpendStripState extends State<_SpendStrip> {
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final n = widget.daily.length;
     return Column(children: [
       LayoutBuilder(
@@ -684,21 +742,26 @@ class _StripPainter extends CustomPainter {
 
 // ---- card stack ----
 
+typedef _Pay = ({String name, double amount, DateTime date});
+
+/// One card in the stack: bank (or payment method) and kind, never a card number.
 class _Face {
   const _Face(
       {required this.label,
-      required this.number,
+      required this.kind,
       required this.holder,
       this.balance,
-      this.colors = const (Color(0xFF444450), Color(0xFF222228), _fg),
+      this.items = const [],
+      this.colors = const (Color(0xFF444450), Color(0xFF222228), Color(0xFFF4F4F5)),
       this.onTap});
-  final String label, number, holder;
+  final String label, kind, holder;
   final String? balance;
+  final List<_Pay> items; // its payments, newest first
   final (Color, Color, Color) colors; // gradient from, to, ink
   final VoidCallback? onTap;
 
   _Face look((Color, Color, Color) c, {VoidCallback? onTap}) =>
-      _Face(label: label, number: number, holder: holder, balance: balance, colors: c, onTap: onTap);
+      _Face(label: label, kind: kind, holder: holder, balance: balance, items: items, colors: c, onTap: onTap);
 }
 
 /// Cards fanned in a stack; tap one behind to bring it to the front. A holographic sheen drifts across them.
@@ -734,6 +797,7 @@ class _CardStackState extends State<_CardStack> with SingleTickerProviderStateMi
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final front = widget.faces[_order.last];
     const peek = 46.0, panel = 78.0;
     final depth = _order.length - 1;
@@ -747,8 +811,9 @@ class _CardStackState extends State<_CardStack> with SingleTickerProviderStateMi
           child: Text.rich(
             TextSpan(text: 'Cards ', children: [
               TextSpan(text: '${widget.faces.length}', style: _mono(10, color: _muted)),
+              TextSpan(text: '  ·  tap the front one for its spending', style: TextStyle(fontSize: 11, color: _muted)),
             ]),
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _muted),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _muted),
           ),
         ),
         LayoutBuilder(builder: (_, c) {
@@ -767,25 +832,22 @@ class _CardStackState extends State<_CardStack> with SingleTickerProviderStateMi
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   decoration: BoxDecoration(
-                      color: _tile.withOpacity(.94), border: const Border(top: BorderSide(color: Color(0x1AFFFFFF)))),
+                      color: _tile.withOpacity(.94), border: Border(top: BorderSide(color: Color(0x1AFFFFFF)))),
                   alignment: Alignment.bottomLeft,
                   child: AnimatedSwitcher(
                     duration: _dur(context, 250),
-                    child: Row(key: ValueKey(front.label + front.number), children: [
+                    child: Row(key: ValueKey(front.label + front.kind), children: [
                       Expanded(
                         child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(front.number.isEmpty ? front.label : '•••• •••• •••• ${front.number}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: _mono(15).copyWith(letterSpacing: 1.2)),
+                              Text(front.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _mono(15)),
                               const SizedBox(height: 4),
                               Text(front.holder,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11, color: _muted)),
+                                  style: TextStyle(fontSize: 11, color: _muted)),
                             ]),
                       ),
                       if (front.balance != null) Text(front.balance!, style: _mono(15)),
@@ -817,7 +879,7 @@ class _CardStackState extends State<_CardStack> with SingleTickerProviderStateMi
         curve: _spring,
         child: Semantics(
           button: true,
-          label: '${face.label} ${face.number}${fromFront == 0 ? ', in front' : ', bring to front'}',
+          label: '${face.label} ${face.kind}${fromFront == 0 ? ', in front, shows its spending' : ', bring to front'}',
           child: GestureDetector(
             onTap: fromFront == 0
                 ? face.onTap
@@ -912,7 +974,7 @@ class _CardView extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: -.2, color: ink)),
               ),
-              if (face.number.isNotEmpty) Text('**** ${face.number}', style: _mono(12, color: ink)),
+              if (face.kind.isNotEmpty) Text(face.kind, style: _mono(11, color: ink.withOpacity(.8))),
             ]),
           ),
           Positioned(
@@ -979,14 +1041,14 @@ class _FuelTileState extends State<_FuelTile> {
         expand: false,
         initialChildSize: .6,
         builder: (ctx, scroll) => ListView(controller: scroll, children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(24, 4, 24, 8),
             child: Text('Fuel prices in', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: _fg)),
           ),
           for (final city in Prefs.cities)
             ListTile(
-              title: Text(city, style: const TextStyle(color: _fg)),
-              trailing: city == Prefs.city.value ? const Icon(Icons.check_rounded, color: _accent) : null,
+              title: Text(city, style: TextStyle(color: _fg)),
+              trailing: city == Prefs.city.value ? Icon(Icons.check_rounded, color: _accent) : null,
               onTap: () => Navigator.pop(ctx, city),
             ),
         ]),
@@ -997,6 +1059,7 @@ class _FuelTileState extends State<_FuelTile> {
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final price = (_prices?[_kind.toLowerCase()] as num?)?.toDouble();
     final (lo, hi) = _ranges[_kind]!;
     final unit = _kind == 'CNG' ? 'kg' : 'L', fill = _kind == 'CNG' ? 5 : 10;
@@ -1009,7 +1072,7 @@ class _FuelTileState extends State<_FuelTile> {
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Text(Prefs.city.value, style: _mono(11, color: _muted, weight: FontWeight.w400)),
-            const Icon(Icons.expand_more_rounded, size: 16, color: _muted),
+            Icon(Icons.expand_more_rounded, size: 16, color: _muted),
           ]),
         ),
       ),
@@ -1083,7 +1146,7 @@ class _GaugePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_GaugePainter old) => old.t != t;
+  bool shouldRepaint(_GaugePainter old) => true; // cheap, and picks up a Light / Dark switch
 }
 
 // ---- this period vs the one before ----
@@ -1102,6 +1165,7 @@ class _TrendTileState extends State<_TrendTile> {
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final n = const {'1W': 7, '1M': 30, '1Y': 365}[_range]!, step = _range == '1Y' ? 7 : 1;
     final now = DateTime.now(), d = dailySpend(widget.expenses, now, 2 * n);
     List<double> pick(List<double> xs) => [
@@ -1126,7 +1190,7 @@ class _TrendTileState extends State<_TrendTile> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: 28, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.end, children: [
           _legend('Spent', Container(width: 16, height: 3, color: _accent), money(cur[i], decimals: 0), _fg),
-          _legend('Period before', const SizedBox(width: 16, child: Divider(color: _muted, thickness: 2)),
+          _legend('Period before', SizedBox(width: 16, child: Divider(color: _muted, thickness: 2)),
               money(prev[i], decimals: 0), _muted),
           if (lead != null)
             _Badge('${lead <= 0 ? '−' : '+'}${lead.abs().toStringAsFixed(1)}%', lead <= 0 ? _accent : _accent2),
@@ -1166,7 +1230,7 @@ class _TrendTileState extends State<_TrendTile> {
         Row(mainAxisSize: MainAxisSize.min, children: [
           swatch,
           const SizedBox(width: 8),
-          Text(name, style: const TextStyle(fontSize: 12, color: _muted)),
+          Text(name, style: TextStyle(fontSize: 12, color: _muted)),
         ]),
         const SizedBox(height: 4),
         Text(value, style: _mono(22, color: color)),
@@ -1251,11 +1315,12 @@ class _Allocation extends StatefulWidget {
 }
 
 class _AllocationState extends State<_Allocation> {
-  static const _colors = [_accent, _accent2, Color(0xFFBDBDCB), Color(0xFF80808F), Color(0xFF52525C)];
+  static List<Color> get _colors => [_accent, _accent2, Color(0xFFBDBDCB), Color(0xFF80808F), Color(0xFF52525C)];
   int? _hover;
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final parts = widget.parts, total = parts.fold(0.0, (s, p) => s + p.$2);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       _CountUp(total, _mono(22)),
@@ -1359,6 +1424,7 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
 
   @override
   Widget build(BuildContext context) {
+    _b = Bento.of(context);
     final now = DateTime.now();
     final months = [
       for (var k = 9; k >= 0; k--) _sum(_expenses.where((e) => _sameMonth(e.date, DateTime(now.year, now.month - k))))
@@ -1374,7 +1440,7 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
             : (now.difference(next.prev!).inMinutes / next.due.difference(next.prev!).inMinutes).clamp(0.0, 1.0);
         return Container(
           padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: _accent, borderRadius: BorderRadius.circular(26)),
+          decoration: BoxDecoration(color: blockLime, borderRadius: BorderRadius.circular(26)),
           child: DefaultTextStyle.merge(
             style: const TextStyle(color: _ink),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1478,7 +1544,7 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
                       padding: EdgeInsets.symmetric(vertical: 14),
                       child: Center(
                         child: Text('Schedule a payment',
-                            style: TextStyle(color: _accent, fontSize: 14, fontWeight: FontWeight.w600)),
+                            style: TextStyle(color: blockLime, fontSize: 14, fontWeight: FontWeight.w600)),
                       ),
                     ),
                   ),
@@ -1560,7 +1626,7 @@ class _StripesPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_StripesPainter old) => false;
+  bool shouldRepaint(_StripesPainter old) => true;
 }
 
 // ---- payment stream bars ----

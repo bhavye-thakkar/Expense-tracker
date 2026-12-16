@@ -176,7 +176,7 @@ String? _clean(String candidate) {
   }
   final out = s
       .split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty && !RegExp(r'\d{4}').hasMatch(w)) // drop refs / masked account numbers
+      .where((w) => w.isNotEmpty && !RegExp(r'\d{4}|^[x*]+\d', caseSensitive: false).hasMatch(w)) // refs, masked numbers
       .take(5)
       .map(_titleWord)
       .join(' ')
@@ -196,34 +196,33 @@ String _senderName(String address) {
   return 'Unknown';
 }
 
-/// A card or bank account the user's payment SMS mention, e.g. Indian Bank account ··7295 with ₹69,179 left.
-typedef Account = ({String bank, String last4, String kind, double? balance, DateTime seen, int payments});
+/// A card or bank account the user's payment SMS mention, known only by bank and kind ("Indian Bank", "Account"):
+/// its number is never read, kept or shown.
+class Account {
+  Account(this.bank, this.kind);
+  final String bank, kind; // kind: 'Credit card' | 'Debit card' | 'Account'
+  double? balance; // the newest available balance (or card limit) an SMS showed
+  DateTime? seen; // the newest SMS about it
+  final debits = <ParsedTransaction>[]; // newest first
 
-final _last4 = _re(r'\b(?:a/?c|acct|account|card)(?:\s*(?:no\.?|ending(?:\s+(?:with|in))?))?[\s:.]*(?:x+|\*+)?\s*(\d{4})\b');
+  int get payments => debits.length;
+}
+
 final _avail = _re(r'(?:avl|avbl|available)\.?\s*(?:bal(?:ance)?|lmt|limit)[\s.:\-]*(?:is\s*)?(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)');
 
-/// Cards and accounts in [messages] (newest first), most used first: from each payment SMS, the bank, the last 4
-/// digits, and the newest available balance (or card limit) it showed.
+/// Cards and accounts in [messages] (newest first), most used first, from the bank that sent each payment SMS and
+/// how it was paid, with the payments from each and the newest balance or limit seen.
 List<Account> accountsIn(Iterable<RawSms> messages) {
   final found = <String, Account>{};
   for (final m in messages) {
     final t = parseSms(m.id, m.address, m.body, m.date);
-    final last4 = t == null ? null : _last4.firstMatch(m.body)?.group(1);
-    if (t == null || last4 == null) continue;
     final bank = _senderName(m.address);
+    if (t == null || bank == 'Unknown') continue;
     final kind = switch (t.paymentMethod) { 'Credit Card' => 'Credit card', 'Debit Card' => 'Debit card', _ => 'Account' };
-    final balance = double.tryParse(_avail.firstMatch(m.body)?.group(1)?.replaceAll(',', '') ?? '');
-    final old = found['$bank|$last4'];
-    found['$bank|$last4'] = old == null
-        ? (bank: bank, last4: last4, kind: kind, balance: balance, seen: m.date, payments: t.isDebit ? 1 : 0)
-        : (
-            bank: bank,
-            last4: last4,
-            kind: old.kind == 'Account' ? kind : old.kind,
-            balance: old.balance ?? balance, // the newest SMS came first
-            seen: old.seen,
-            payments: old.payments + (t.isDebit ? 1 : 0),
-          );
+    final a = found.putIfAbsent('$bank|$kind', () => Account(bank, kind));
+    a.seen ??= m.date;
+    a.balance ??= double.tryParse(_avail.firstMatch(m.body)?.group(1)?.replaceAll(',', '') ?? '');
+    if (t.isDebit) a.debits.add(t);
   }
   return found.values.toList()..sort((a, b) => b.payments.compareTo(a.payments));
 }

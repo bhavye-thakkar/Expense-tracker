@@ -22,6 +22,11 @@ class Prefs {
 
   static Future<void> load() async {
     _p = await SharedPreferences.getInstance();
+    // Once, when the whole app took the Cards tab's dark bento look: Auto becomes Dark. Light / Dark picks stay.
+    if (!(_p.getBool('bento_look') ?? false)) {
+      if ((_p.getInt('theme_mode') ?? 0) == ThemeMode.system.index) await _p.setInt('theme_mode', ThemeMode.dark.index);
+      await _p.setBool('bento_look', true);
+    }
     themeMode.value = ThemeMode.values[_p.getInt('theme_mode') ?? 0];
     currency.value = _p.getString('currency') ?? '₹';
     city.value = _p.getString('city') ?? city.value;

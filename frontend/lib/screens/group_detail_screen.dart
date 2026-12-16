@@ -100,13 +100,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 child: Text(money(total), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.8)),
               ),
               Text('${_expenses.length} ${_expenses.length == 1 ? 'expense' : 'expenses'} · ${_summary.length} ${_summary.length == 1 ? 'member' : 'members'}',
-                  style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
+                  style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ]),
           ),
           if (me != null)
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Text(_group.splits ? 'Your share' : 'You spent',
-                  style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
+                  style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
               Text(money((me[_group.splits ? 'share' : 'paid'] as num).toDouble(), decimals: 0),
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ]),

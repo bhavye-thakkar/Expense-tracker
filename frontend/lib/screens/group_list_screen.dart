@@ -99,7 +99,9 @@ class _GroupListScreenState extends State<GroupListScreen> {
               const SizedBox(height: 24),
               Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
               const SizedBox(height: 2),
-              Text(sub, style: TextStyle(fontSize: 13, color: inkOn(color).withOpacity(.75))),
+              Text(sub,
+                  style: TextStyle(
+                      fontSize: 13, color: color == blockLime ? Bento.ink.withOpacity(.7) : cs.onSurfaceVariant)),
             ]),
           ),
         );
@@ -149,7 +151,11 @@ class _GroupListScreenState extends State<GroupListScreen> {
                             const SizedBox(height: 2),
                             Text('${_groups[i].splits ? 'Split bills' : 'Just track'} · '
                                 'created ${DateFormat('d MMM yyyy').format(_groups[i].createdAt)}',
-                                style: TextStyle(fontSize: 13, color: inkOn(_colors[i % _colors.length]).withOpacity(.75))),
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    color: _colors[i % _colors.length] == blockLime
+                                        ? Bento.ink.withOpacity(.7)
+                                        : cs.onSurfaceVariant)),
                           ]),
                         ),
                         const Icon(Icons.north_east_rounded),

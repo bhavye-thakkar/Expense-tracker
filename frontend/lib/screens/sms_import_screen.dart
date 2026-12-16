@@ -310,11 +310,7 @@ class _SmsImportScreenState extends State<SmsImportScreen> {
               const SizedBox(height: 4),
               Text(sub, style: const TextStyle(fontSize: 14)),
               const SizedBox(height: 20),
-              LinearProgressIndicator(
-                color: inkOn(color),
-                backgroundColor: inkOn(color).withOpacity(.15),
-                borderRadius: BorderRadius.circular(4),
-              ),
+              LinearProgressIndicator(borderRadius: BorderRadius.circular(4)),
             ]),
           ),
         ),

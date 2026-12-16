@@ -242,22 +242,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Text(email,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(.75))),
+                          style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
                       const SizedBox(height: 2),
-                      Text('Tap to edit name', style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.75))),
+                      Text('Tap to edit name', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
                     ]),
                   ),
                   const SizedBox(width: 12),
                   Container(
                     width: 96,
                     height: 112,
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                    decoration: BoxDecoration(color: blockLime, borderRadius: BorderRadius.circular(20)),
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                       FittedBox(
                         child: Text('${_expenses.length}',
-                            style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: blockBlack)),
+                            style: mono(30, color: Bento.ink)),
                       ),
-                      const Text('Expenses', style: TextStyle(fontSize: 13, color: Color(0xFF6E6E6E))),
+                      Text('Expenses', style: TextStyle(fontSize: 13, color: Bento.ink.withOpacity(.7))),
                     ]),
                   ),
                 ]),
@@ -423,7 +423,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ]),
                           ),
                           TextButton(
-                            style: TextButton.styleFrom(foregroundColor: inkOn(blockForest)),
                             onPressed: () {
                               HapticFeedback.selectionClick();
                               Lends.remove(l.id);
@@ -491,7 +490,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               gap,
               Block(
-                color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF262626) : blockBlack,
+                color: blockSalmon,
                 onTap: _logout,
                 child: Row(children: [
                   const IconRing(Icons.logout_rounded),

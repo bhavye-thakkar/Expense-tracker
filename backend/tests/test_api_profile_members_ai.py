@@ -616,3 +616,34 @@ def test_fuel_unknown_city_502_and_validation(monkeypatch):
     assert client.get("/fuel", headers=headers, params={"city": "Atlantis"}).status_code == 502
     assert client.get("/fuel", params={"city": "Pune"}).status_code == 401
     assert client.get("/fuel", headers=headers).status_code == 422
+
+
+# ---------- card / account numbers never reach Gemini ----------
+
+@pytest.mark.parametrize("text,out", [
+    ("Rs 1499 spent on Credit Card XX4321 at AMAZON", "Rs 1499 spent on Credit Card •••• at AMAZON"),
+    ("from A/c *7295 to SHOP", "from A/c •••• to SHOP"),
+    ("A/C X3456 debited", "A/C •••• debited"),
+    ("card 4111 1111 1111 1111 and phone 98765 43210", "card •••• and phone ••••"),
+    ("2026-12-16 | Food | 13894.00 | Xerox shop | UPI", "2026-12-16 | Food | 13894.00 | Xerox shop | UPI"),  # untouched
+    ("Box 12 at Max 2026", "Box 12 at Max 2026"),
+])
+def test_scrub(text, out):
+    assert gemini.scrub(text) == out
+
+
+def test_chat_and_categorize_send_no_card_numbers(captured):
+    headers, _ = new_user()
+    r = client.post("/expenses/", headers=headers, json={
+        "date": datetime.now().isoformat(), "category": "Shopping", "amount": 99,
+        "description": "Amazon card XX4321", "payment_method": "Credit Card",
+    })
+    assert r.status_code == 200, r.text
+    captured["response"] = FakeResp({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+    client.post("/ai/chat", headers=headers, json={"messages": [{"role": "user", "text": "my card is 4111111111111111"}]})
+    sent = str(captured["json"])
+    assert "4321" not in sent and "4111111111111111" not in sent and "••••" in sent
+
+    captured["response"] = FakeResp({"candidates": [{"content": {"parts": [{"text": '{"items": []}'}]}}]})
+    client.post("/ai/categorize", headers=headers, json={"items": [{"id": "a", "text": "₹50 at Shop via UPI, A/c *7295"}]})
+    assert "7295" not in str(captured["json"])

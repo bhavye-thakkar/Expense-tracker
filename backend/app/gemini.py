@@ -50,6 +50,16 @@ RULES = [
 _RULES = [(cat, re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b")) for cat, words in RULES]
 
 
+# Masked card/account numbers ("XX4321", "**7295", "A/c X3456") and runs of 9+ digits (card, account, phone numbers).
+# Amounts (up to 8 digits) and dates stay.
+_NUMBERS = re.compile(r"(?i)(?<![a-z0-9])(?:x+|\*+)\s?\d{2,6}\b|(?<!\d)\d(?:[\s-]?\d){8,}(?!\d)")
+
+
+def scrub(text: str) -> str:
+    """[text] with card and account numbers masked: nothing sent to Gemini carries them."""
+    return _NUMBERS.sub("••••", text)
+
+
 def rule_category(text: str) -> tuple[str, float]:
     """Keyword fallback: (category, confidence)."""
     text = text.lower()
@@ -89,7 +99,8 @@ FILE_PROMPT = (
     "The user attached a photo or PDF: a shop bill (DMart, a restaurant, a pharmacy...), a UPI or bank screenshot, "
     "a statement or anything else. Read it; figures from it are fine to quote. Put your answer to their message in "
     "`reply` as markdown. If they only sent the file, say where it's from, the date, the items with prices and the "
-    "total. If the file shows money the user paid, put the total paid in `expense`, else set `expense` to null."
+    "total. If the file shows money the user paid, put the total paid in `expense`, else set `expense` to null. "
+    "Never write out card, account or phone numbers, not even their last digits."
 )
 BILL_CATEGORIES = ["Food", "Transportation", "Shopping", "Entertainment", "Bills", "Health", "Education", "Others"]
 PAY_METHODS = ["Cash", "UPI", "Debit Card", "Credit Card", "Net Banking", "Other"]  # the Add screen's choices
@@ -140,7 +151,8 @@ def chat(system: str, messages: list[dict], attachment: dict | None = None) -> d
     attached. Raises HTTPException."""
     # ponytail: Flash-Lite answers in ~5s; gemini-4-hydrogen timed out (>90s) on a free key. Override with GEMINI_MODEL.
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    contents = [{"role": m["role"], "parts": [{"text": m["text"]}]} for m in messages]
+    contents = [{"role": m["role"], "parts": [{"text": scrub(m["text"])}]} for m in messages]
+    system = scrub(system)
     config = {"thinkingConfig": {"thinkingLevel": "low"}}
     if attachment:
         # ponytail: the file goes with this one message only; follow-ups work from the reply's text about it.
@@ -224,6 +236,7 @@ def guess_items(items: list[dict]) -> dict:
 def categorize(items: list[dict]) -> dict:
     """Guess what was bought (Flash-Lite), then pick a category with that guess as a hint:
     Gemini where it's confident (>= 0.5), keyword rules for everything else. Each step fails soft."""
+    items = [{**it, "text": scrub(it["text"])} for it in items]
     try:
         guesses = guess_items(items)
     except Exception as e:  # no key, network, odd response: just no item guesses

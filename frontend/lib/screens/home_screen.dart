@@ -296,16 +296,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const Text('No expenses yet', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -.8)),
           const SizedBox(height: 6),
           Text('Add one by hand, or import the payments your bank texts you.',
-              style: TextStyle(fontSize: 15, color: Colors.white.withOpacity(.8))),
+              style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 24),
           Wrap(spacing: 12, runSpacing: 12, children: [
             FilledButton(onPressed: _showAddExpenseScreen, child: const Text('Add expense')),
-            OutlinedButton(
-              onPressed: _openSms,
-              style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white, side: BorderSide(color: Colors.white.withOpacity(.4))),
-              child: const Text('Import from SMS'),
-            ),
+            OutlinedButton(onPressed: _openSms, child: const Text('Import from SMS')),
           ]),
         ]),
       );

@@ -117,6 +117,7 @@ String bentoMoney(double v) => money(v);
 bool _reduce(BuildContext c) => MediaQuery.maybeDisableAnimationsOf(c) ?? false;
 
 TextStyle _num(double size, Color color) => TextStyle(
+      fontFamily: 'monospace',
       fontSize: size,
       fontWeight: FontWeight.w700,
       color: color,
@@ -194,14 +195,15 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(context), ink = inkOn(color);
+    final base = Theme.of(context), b = Bento.of(context), solid = color == blockLime;
+    final ink = solid ? Bento.ink : b.fg, fill = solid ? blockLime : b.tile;
     final cs = base.colorScheme.copyWith(
-      surface: color,
+      surface: fill,
       onSurface: ink,
       onSurfaceVariant: ink.withOpacity(.7),
       outlineVariant: ink.withOpacity(.16),
-      surfaceContainerHighest: ink.withOpacity(.07),
-      primary: accent ?? ink,
+      surfaceContainerHighest: ink.withOpacity(.05),
+      primary: solid ? (accent ?? ink) : b.accent,
     );
     return Semantics(
       container: true,
@@ -212,7 +214,10 @@ class _Card extends StatelessWidget {
           style: TextStyle(color: ink),
           child: Container(
             padding: EdgeInsets.all(sm ? 24 : 20),
-            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(24)),
+            decoration: BoxDecoration(
+                color: fill,
+                borderRadius: BorderRadius.circular(26),
+                border: solid ? null : Border.all(color: b.line)),
             child: Builder(builder: (context) => builder(Theme.of(context).colorScheme)),
           ),
         ),
