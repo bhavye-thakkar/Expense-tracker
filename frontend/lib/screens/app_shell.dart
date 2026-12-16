@@ -7,12 +7,13 @@ import '../theme.dart';
 import '../widgets/ai_chat_widget.dart';
 import '../widgets/motion.dart';
 import 'add_expense_screen.dart';
+import 'cards_screen.dart';
 import 'group_list_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'sms_import_screen.dart';
 
-/// Logged-in app: four tabs behind a floating pill of round buttons, with add in the middle.
+/// Logged-in app: five tabs behind a floating pill of round buttons, with add among them.
 class AppShell extends StatefulWidget {
   const AppShell({Key? key}) : super(key: key);
 
@@ -79,6 +80,7 @@ class _AppShellState extends State<AppShell> {
       const AiChatPage(),
       const GroupListScreen(),
       const ProfileScreen(),
+      const CardsScreen(), // 4: added last so the tab numbers other screens use stay the same
     ];
     return Scaffold(
       extendBody: true, // content scrolls under the floating pill; pages pad by MediaQuery.padding.bottom
@@ -116,15 +118,19 @@ class _NavBar extends StatelessWidget {
     (Icons.auto_awesome_outlined, Icons.auto_awesome, 'Ask AI'),
     (Icons.groups_outlined, Icons.groups_rounded, 'Groups'),
     (Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
+    (Icons.credit_card_outlined, Icons.credit_card_rounded, 'Cards'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // six circles: shrink them on narrow phones so they still fit the pill
+    final size = ((MediaQuery.sizeOf(context).width - 48) / 6 - 4).clamp(44.0, 56.0);
     Widget tab(int i) {
       final (icon, active, label) = _tabs[i];
       final on = i == index;
       return _Round(
+        size: size,
         label: label,
         selected: on,
         fill: on ? cs.onSurface : null,
@@ -152,8 +158,10 @@ class _NavBar extends StatelessWidget {
               ),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 tab(0),
+                tab(4),
                 tab(1),
                 _Round(
+                  size: size,
                   label: 'Add',
                   fill: blockLime,
                   onTap: onAdd,
@@ -171,8 +179,10 @@ class _NavBar extends StatelessWidget {
 
 /// 56dp circle: filled when active, outlined otherwise.
 class _Round extends StatelessWidget {
-  const _Round({required this.label, required this.onTap, required this.child, this.fill, this.border, this.selected = false});
+  const _Round(
+      {required this.label, required this.onTap, required this.child, this.fill, this.border, this.selected = false, this.size = 56});
   final String label;
+  final double size;
   final VoidCallback onTap;
   final Widget child;
   final Color? fill, border;
@@ -195,8 +205,8 @@ class _Round extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
-                width: 56,
-                height: 56,
+                width: size,
+                height: size,
                 decoration: ShapeDecoration(
                   color: fill ?? Colors.transparent,
                   shape: CircleBorder(side: BorderSide(color: border ?? Colors.transparent)),

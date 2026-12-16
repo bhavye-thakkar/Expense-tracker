@@ -1,7 +1,10 @@
 package com.example.frontend
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -14,10 +17,23 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var pendingPermission: MethodChannel.Result? = null
     private var pendingPick: MethodChannel.Result? = null
+    private var smsReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spendscape/native").setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spendscape/native")
+        // A new SMS while the app runs (in front or behind GPay): tell Dart, which reads the inbox and adds the payment.
+        // ponytail: only while the process lives; a closed app catches up on its next open.
+        smsReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = channel.invokeMethod("smsReceived", null)
+        }.also {
+            ContextCompat.registerReceiver(this, it, IntentFilter("android.provider.Telephony.SMS_RECEIVED"), ContextCompat.RECEIVER_EXPORTED)
+        }
+        // Allowed READ_SMS before RECEIVE_SMS existed here: same permission group, so Android grants this without asking.
+        if (hasSmsPermission() && !granted(Manifest.permission.RECEIVE_SMS)) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECEIVE_SMS), RECEIVE_REQUEST_CODE)
+        }
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasPermission" -> result.success(hasSmsPermission())
                 "requestPermission" -> when {
@@ -25,7 +41,7 @@ class MainActivity : FlutterActivity() {
                     pendingPermission != null -> result.success(false)
                     else -> {
                         pendingPermission = result
-                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_SMS), SMS_REQUEST_CODE)
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS), SMS_REQUEST_CODE)
                     }
                 }
                 "readInbox" -> {
@@ -59,8 +75,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun hasSmsPermission() =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasSmsPermission() = granted(Manifest.permission.READ_SMS)
+
+    override fun onDestroy() {
+        smsReceiver?.let { unregisterReceiver(it) }
+        smsReceiver = null
+        super.onDestroy()
+    }
 
     // ponytail: limit enforced by stopping the cursor walk; "LIMIT" in sortOrder isn't portable across SMS providers.
     private fun queryInbox(sinceMillis: Long, limit: Int): List<Map<String, Any>> {
@@ -134,6 +158,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val SMS_REQUEST_CODE = 4242
         private const val PICK_REQUEST_CODE = 4243
+        private const val RECEIVE_REQUEST_CODE = 4244
         private const val MAX_FILE_BYTES = 10L * 1024 * 1024 // the server takes ~10 MB of base64-encoded file
     }
 }

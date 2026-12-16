@@ -568,3 +568,51 @@ def test_chat_attachment_validation():
     msgs = [{"role": "user", "text": "x"}]
     for bad in [{"mime_type": "text/html", "data": "eA=="}, {"mime_type": "image/png", "data": ""}]:
         assert client.post("/ai/chat", headers=headers, json={"messages": msgs, "attachment": bad}).status_code == 422
+
+
+# ---------- GET /fuel (goodreturns page titles; the network is never touched) ----------
+
+from app import fuel  # noqa: E402
+
+TITLES = {
+    "petrol": "Petrol Price in Ahmedabad, Petrol Rate Today (16th Dec, 2026), Rs. 102.15/Ltr - Goodreturns",
+    "diesel": "Diesel Price in Ahmedabad, Diesel Rate Today (16th Dec 2026) - Rs. 98.27/Ltr - Goodreturns",
+    "cng": "CNG Price in Ahmedabad Today Rs. 100.77/Kg (16th Dec, 2026) - Goodreturns",
+}
+
+
+def test_fuel_parse_titles():
+    assert fuel.parse(TITLES["petrol"], "petrol") == (102.15, "2026-12-16")
+    assert fuel.parse(TITLES["diesel"], "diesel") == (98.27, "2026-12-16")
+    assert fuel.parse(TITLES["cng"], "cng") == (100.77, "2026-12-16")
+    assert fuel.parse("CNG Price Today Rs. 1500/Kg (1st Jan, 2027)", "cng") == (None, "2027-01-01")  # misread
+    assert fuel.parse("", "petrol") == (None, None)
+
+
+def test_fuel_prices_endpoint_cached(monkeypatch):
+    fuel._cache.clear()
+    asked = []
+
+    def fake_title(kind, slug):
+        asked.append((kind, slug))
+        return TITLES[kind].replace("Ahmedabad", "New Delhi")
+
+    monkeypatch.setattr(fuel, "_title", fake_title)
+    headers, _ = new_user()
+    r = client.get("/fuel", headers=headers, params={"city": "  delhi "})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"city": "Delhi", "date": "2026-12-16", "petrol": 102.15, "diesel": 98.27, "cng": 100.77}
+    assert sorted(asked) == [("cng", "new-delhi"), ("diesel", "new-delhi"), ("petrol", "new-delhi")]
+
+    asked.clear()
+    assert client.get("/fuel", headers=headers, params={"city": "DELHI"}).json()["cng"] == 100.77
+    assert asked == []  # cached
+
+
+def test_fuel_unknown_city_502_and_validation(monkeypatch):
+    fuel._cache.clear()
+    monkeypatch.setattr(fuel, "_title", lambda kind, slug: "")
+    headers, _ = new_user()
+    assert client.get("/fuel", headers=headers, params={"city": "Atlantis"}).status_code == 502
+    assert client.get("/fuel", params={"city": "Pune"}).status_code == 401
+    assert client.get("/fuel", headers=headers).status_code == 422

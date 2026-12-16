@@ -1,9 +1,9 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from typing import List
 from jose import JWTError, jwt
-from . import crud, gemini, schemas
+from . import crud, fuel, gemini, schemas
 from .database import get_db
 import logging
 import os
@@ -301,6 +301,15 @@ def ai_chat(
     system = gemini.SYSTEM_PROMPT + "\n\n" + crud.spending_summary(db, current_user)
     attachment = body.attachment.model_dump() if body.attachment else None
     return gemini.chat(system, [m.model_dump() for m in body.messages], attachment)
+
+
+@app.get("/fuel", response_model=schemas.FuelPrices)
+def fuel_prices(
+    city: str = Query(min_length=2, max_length=40),
+    current_user=Depends(get_current_user)
+):
+    """Today's petrol, diesel and CNG prices in an Indian city (cached 6 hours)."""
+    return fuel.prices(city)
 
 
 @app.post("/ai/categorize", response_model=schemas.CategorizeResponse, response_model_exclude_none=True)

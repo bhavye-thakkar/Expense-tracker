@@ -7,6 +7,11 @@ import '../theme.dart';
 class Prefs {
   static final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
   static final currency = ValueNotifier<String>('₹');
+
+  /// City for the fuel prices on the Cards tab.
+  static final city = ValueNotifier<String>('Ahmedabad');
+  static const cities = ['Ahmedabad', 'Surat', 'Vadodara', 'Rajkot', 'Mumbai', 'Pune', 'Delhi', 'Bengaluru',
+      'Hyderabad', 'Chennai', 'Kolkata', 'Jaipur', 'Lucknow', 'Chandigarh', 'Indore', 'Bhopal'];
   static Set<String> _importedSms = {};
 
   /// SMS payments from this day on are imported; null until the user picks a day.
@@ -19,6 +24,7 @@ class Prefs {
     _p = await SharedPreferences.getInstance();
     themeMode.value = ThemeMode.values[_p.getInt('theme_mode') ?? 0];
     currency.value = _p.getString('currency') ?? '₹';
+    city.value = _p.getString('city') ?? city.value;
     _importedSms = (_p.getStringList('imported_sms') ?? []).toSet();
     smsSince = DateTime.tryParse(_p.getString('sms_since') ?? '');
   }
@@ -31,6 +37,11 @@ class Prefs {
   static Future<void> setCurrency(String c) async {
     currency.value = c;
     await _p.setString('currency', c);
+  }
+
+  static Future<void> setCity(String c) async {
+    city.value = c;
+    await _p.setString('city', c);
   }
 
   static Future<void> setSmsSince(DateTime d) async {

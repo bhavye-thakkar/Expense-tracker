@@ -538,6 +538,15 @@ class ApiService {
         )));
   }
 
+  /// Today's fuel prices in [city]: {city, date, petrol, diesel (₹/L), cng (₹/kg)}; a price is null if not found.
+  Future<Map<String, dynamic>> fuelPrices(String city) async {
+    final r = await http
+        .get(Uri.parse('$baseUrl/fuel').replace(queryParameters: {'city': city}), headers: _headers)
+        .timeout(const Duration(seconds: 60));
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not load fuel prices'));
+    return jsonDecode(_text(r)) as Map<String, dynamic>;
+  }
+
   static String _detail(String body, String fallback) {
     try {
       final d = jsonDecode(body)['detail'];

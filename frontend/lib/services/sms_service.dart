@@ -1,6 +1,6 @@
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
 import 'package:flutter/services.dart';
 
 class SmsMessage {
@@ -15,6 +15,13 @@ class SmsMessage {
 /// Thin wrapper over the SMS calls of the `spendscape/native` channel in MainActivity.kt (Android only).
 class SmsService {
   static const _channel = MethodChannel('spendscape/native');
+
+  /// Bumped when a new SMS lands while the app runs; the home screen then imports it.
+  static final received = ValueNotifier(0);
+
+  static void listen() => _channel.setMethodCallHandler((call) async {
+        if (call.method == 'smsReceived') received.value++;
+      });
 
   static bool get _supported => !kIsWeb && Platform.isAndroid;
 

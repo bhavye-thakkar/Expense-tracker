@@ -5,6 +5,7 @@ import 'services/api_service.dart';
 import 'services/lends.dart';
 import 'services/notify.dart';
 import 'services/regular_payments.dart';
+import 'services/sms_service.dart';
 import 'services/tags.dart';
 import 'theme.dart';
 import 'utils/prefs.dart';
@@ -25,6 +26,7 @@ void main() async {
   await Lends.load();
   await ApiService().init();
   await Notify.init(); // after the lists load: it plans their reminders
+  SmsService.listen();
   runApp(const MyApp());
 }
 

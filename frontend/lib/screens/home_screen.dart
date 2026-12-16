@@ -8,6 +8,7 @@ import '../screens/add_expense_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/api_service.dart';
 import '../services/regular_payments.dart';
+import '../services/sms_service.dart';
 import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
@@ -38,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SmsService.received.addListener(_onNewSms);
     ApiService.changes.addListener(_loadExpenses);
     Prefs.currency.addListener(_rebuild);
     Tags.list.addListener(_rebuild);
@@ -52,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SmsService.received.removeListener(_onNewSms);
     ApiService.changes.removeListener(_loadExpenses);
     Prefs.currency.removeListener(_rebuild);
     Tags.list.removeListener(_rebuild);
@@ -62,6 +65,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Back from paying in GPay / PhonePe: add that payment from its SMS now (and ask "Lent it?" if it went to
   /// a person), instead of on the next launch. At most every 30 s, since pickers and dialogs resume it too.
+  // The SMS app writes the message to the inbox a moment after it arrives: wait, then import it.
+  void _onNewSms() => Future.delayed(const Duration(seconds: 6), () {
+        if (mounted) _checkSms();
+      });
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && DateTime.now().difference(_lastCheck).inSeconds > 30) _checkSms();

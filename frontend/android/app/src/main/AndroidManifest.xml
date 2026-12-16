@@ -2,6 +2,8 @@
     <!-- Release APK talks to the FastAPI backend over plain http on the LAN. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.READ_SMS"/>
+    <!-- To hear a bank SMS the moment it lands (while the app runs) and add that payment at once. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
     <!-- Reminders: a bill due tomorrow, money lent to take back. Scheduled inexact, so no exact-alarm permission. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>

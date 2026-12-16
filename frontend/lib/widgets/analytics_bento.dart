@@ -127,7 +127,6 @@ TextStyle _num(double size, Color color) => TextStyle(
 
 /// Smooth path through points left to right: monotone cubic (Steffen, like d3's curveMonotoneX). Unlike
 /// catmull-rom it never bends past its neighbours, so a running total can't dip below 0 before a big jump.
-@visibleForTesting
 Path smoothPath(List<Offset> p) {
   final path = Path();
   if (p.length < 2) return path;

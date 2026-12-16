@@ -150,4 +150,21 @@ void main() {
     test('an EMI reminder is still not a payment',
         () => expect(parseSms('1', 'AD-HDFCBK', 'Your EMI of Rs 2,345 is due on 05-Jan-25. Keep balance.', _date), isNull));
   });
+
+  test('accountsIn: bank, last 4, newest balance, most used first', () {
+    RawSms sms(String id, String from, String body, int day) => (id: id, address: from, body: body, date: DateTime(2026, 12, day));
+    final accounts = accountsIn([
+      sms('5', 'BV-INDBNK-S', 'Sent Rs.50.00 from A/c *7295 on 13-12-26 to MANGI LAL GADRI.RRN 534512345678.Avl Bal Rs.69179.49.Not you?', 13),
+      sms('4', 'AD-HDFCBK', 'Rs.1,499.00 spent on HDFC Bank Credit Card XX4321 at AMAZON on 2026-12-12. Avl Lmt: Rs.85,000.00.', 12),
+      sms('3', 'AX-INDBNK-S', 'Sent Rs.160.00 from A/c *7295 on 11-12-26 to MEDKART A NEW CG ROAD.RRN 534512345679.Avl Bal Rs.68419.49.', 11),
+      sms('2', 'AD-HDFCBK', 'Your OTP is 123456', 10),
+      sms('1', 'VM-SBIUPI', 'Dear UPI user A/C X3456 debited by 89.0 on date 10Dec26 trf to ZOMATO Refno 434598765432. -SBI', 10),
+    ]);
+    expect([for (final a in accounts) (a.bank, a.last4, a.kind, a.balance, a.payments)], [
+      ('Indian Bank', '7295', 'Account', 69179.49, 2),
+      ('HDFC Bank', '4321', 'Credit card', 85000.0, 1),
+      ('SBI', '3456', 'Account', null, 1),
+    ]);
+    expect(accounts.first.seen, DateTime(2026, 12, 13));
+  });
 }

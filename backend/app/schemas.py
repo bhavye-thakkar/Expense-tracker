@@ -185,6 +185,14 @@ class BillExpense(BaseModel):
     payment_method: Optional[str] = None
 
 
+class FuelPrices(BaseModel):
+    city: str
+    date: str
+    petrol: Optional[float] = None  # rupees per litre
+    diesel: Optional[float] = None  # rupees per litre
+    cng: Optional[float] = None  # rupees per kg
+
+
 class ChatReply(BaseModel):
     reply: str
     expense: Optional[BillExpense] = None  # only when the attachment shows money paid

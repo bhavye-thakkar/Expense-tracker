@@ -54,11 +54,10 @@ Future<int> pendingSmsCount() async {
 typedef SmsAdded = ({ParsedTransaction t, String category, String? item});
 
 /// A UPI / bank transfer that wasn't to a shop or for something bought: most likely money sent to a person,
-/// so maybe a loan. (Gemini puts transfers to people in Others and guesses no item for them.)
+/// so maybe a loan. (Gemini puts transfers to people in Others.)
 // ponytail: heuristic; with Gemini down, any unknown UPI payee counts. It only asks, so a wrong guess costs a tap.
 bool sentToAPerson(SmsAdded a) =>
     a.category == 'Others' &&
-    a.item == null &&
     a.t.tags.isEmpty &&
     (a.t.paymentMethod == 'UPI' || a.t.paymentMethod == 'Bank Transfer') &&
     a.t.merchant != 'Unknown';
