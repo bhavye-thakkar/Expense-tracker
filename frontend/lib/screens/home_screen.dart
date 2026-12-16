@@ -7,6 +7,7 @@ import '../models/expense.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/api_service.dart';
+import '../services/home_widgets.dart';
 import '../services/regular_payments.dart';
 import '../services/sms_service.dart';
 import '../services/tags.dart';
@@ -14,6 +15,7 @@ import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart';
 import 'app_shell.dart';
+import 'cards_screen.dart';
 import 'sms_import_screen.dart';
 
 /// Home: greeting, SMS nudge, the analytics bento over every expense, then the expense list.
@@ -117,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final expenses = await _apiService.getExpenses();
       expenses.sort((a, b) => b.date.compareTo(a.date));
       if (mounted) setState(() => _expenses = expenses);
+      HomeWidgets.spend(expenses, DateTime.now());
     } catch (e) {
       if (mounted) {
         if (e.toString().contains('Unauthorized')) {
@@ -216,6 +219,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 20),
                   if (_newSms > 0 || _smsNeedsDate) ...[_smsBar(cs), const SizedBox(height: 12)],
                 ]),
+              ),
+              // tiles moved here from the Cards tab (long-press one to move it back)
+              const SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverToBoxAdapter(child: CardsScreen(page: 'home')),
               ),
               if (_isLoading)
                 const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))

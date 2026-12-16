@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/home_widgets.dart';
 import '../services/lends.dart';
 import '../services/regular_payments.dart';
 import '../services/sms_parser.dart';
@@ -76,18 +77,6 @@ List<double> runningTotal(List<double> xs) {
   return (at(.25), at(.75));
 }
 
-/// The scheduled payment that comes next, with its date and the one before it (for the progress bar).
-({RegularPayment r, DateTime due, DateTime? prev})? nextPayment(List<RegularPayment> list) {
-  ({RegularPayment r, DateTime due, DateTime? prev})? best;
-  for (final r in list) {
-    if (r.finished) continue;
-    if (best == null || r.next.isBefore(best.due)) {
-      best = (r: r, due: r.next, prev: r.done > 0 ? r.occurrence(r.done - 1) : null);
-    }
-  }
-  return best;
-}
-
 /// What the scheduled payments still take this month, from today on.
 double dueThisMonth(List<RegularPayment> list, DateTime now) {
   final today = DateUtils.dateOnly(now);
@@ -105,7 +94,10 @@ double dueThisMonth(List<RegularPayment> list, DateTime now) {
 // ---- screen ----
 
 class CardsScreen extends StatefulWidget {
-  const CardsScreen({super.key});
+  const CardsScreen({super.key, this.page = 'cards'});
+
+  /// 'cards': the Cards tab. 'home': just the tiles moved to Home, for the top of the Home page.
+  final String page;
 
   @override
   State<CardsScreen> createState() => _CardsScreenState();
@@ -122,6 +114,7 @@ class _CardsScreenState extends State<CardsScreen> {
     super.initState();
     ApiService.changes.addListener(_load);
     Prefs.currency.addListener(_rebuild);
+    Board.layout.addListener(_onBoard);
     _load();
   }
 
@@ -129,12 +122,17 @@ class _CardsScreenState extends State<CardsScreen> {
   void dispose() {
     ApiService.changes.removeListener(_load);
     Prefs.currency.removeListener(_rebuild);
+    Board.layout.removeListener(_onBoard);
     super.dispose();
   }
 
   void _rebuild() => setState(() {});
 
+  // a tile moved here (or away): show it, loading the data first if this page had none
+  void _onBoard() => _loaded ? _rebuild() : _load();
+
   Future<void> _load() async {
+    if (Board.on(widget.page).isEmpty) return; // nothing here to show (Home, by default)
     var accounts = _accounts;
     try {
       if (await SmsService.hasPermission()) {
@@ -160,17 +158,29 @@ class _CardsScreenState extends State<CardsScreen> {
     _b = Bento.of(context);
     final name = ((_api.me?['full_name'] as String?) ?? '').trim().split(' ').first;
     final now = DateTime.now();
-    final tiles = <Widget>[
-      _hero(name.isEmpty ? 'there' : name, now),
-      _CardStack(faces: _faces(now)),
-      const _FuelTile(),
-      _TrendTile(expenses: _expenses),
-      _allocation(now),
-      const _NextPaymentTile(),
-      _usualDay(now),
-      _stream(now),
-      _activity(),
+    Widget tile(String id) => switch (id) {
+          'hero' => _hero(name.isEmpty ? 'there' : name, now),
+          'cards' => _CardStack(faces: _faces(now)),
+          'fuel' => const _FuelTile(),
+          'trend' => _TrendTile(expenses: _expenses),
+          'allocation' => _allocation(now),
+          'next' => const _NextPaymentTile(),
+          'usual' => _usualDay(now),
+          'stream' => _stream(now),
+          _ => _activity(),
+        };
+    final ids = Board.on(widget.page);
+    final tiles = [
+      for (final id in ids)
+        Padding(
+          key: ValueKey(id), // keeps a tile's own state (fuel prices, range) when it moves
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Entrance(child: GestureDetector(onLongPress: () => _tileMenu(id), child: tile(id))),
+        ),
     ];
+    if (widget.page != 'cards') {
+      return ids.isEmpty || !_loaded ? const SizedBox.shrink() : Column(children: tiles);
+    }
     return Theme(
       data: Theme.of(context), // the app's own Light / Dark bento
       child: Scaffold(
@@ -197,17 +207,61 @@ class _CardsScreenState extends State<CardsScreen> {
                       fill: _fg),
                 ]),
                 const SizedBox(height: 12),
-                if (!_loaded)
+                if (ids.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('Every tile is on Home or turned off. Bring them back in Profile → Tiles.',
+                        textAlign: TextAlign.center, style: TextStyle(color: _muted)),
+                  )
+                else if (!_loaded)
                   Padding(
                       padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(color: _accent)))
                 else
-                  for (final t in tiles) Padding(padding: const EdgeInsets.only(bottom: 12), child: Entrance(child: t)),
+                  ...tiles,
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// Long-press: move the tile to the other page, up or down, or hide it.
+  Future<void> _tileMenu(String id) async {
+    HapticFeedback.mediumImpact();
+    final here = Board.pageOf(id), other = here == 'home' ? 'cards' : 'home';
+    final mates = Board.on(here), at = mates.indexOf(id);
+    Widget item(IconData icon, String text, String result, {String? sub}) => ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          leading: Icon(icon),
+          title: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          subtitle: sub == null ? null : Text(sub),
+          onTap: () => Navigator.pop(context, result),
+        );
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(Board.names[id]!, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+          ),
+          item(other == 'home' ? Icons.home_outlined : Icons.credit_card_outlined,
+              'Move to ${other == 'home' ? 'Home' : 'Cards'}', other),
+          if (at > 0) item(Icons.arrow_upward_rounded, 'Move up', 'up'),
+          if (at < mates.length - 1) item(Icons.arrow_downward_rounded, 'Move down', 'down'),
+          item(Icons.visibility_off_outlined, 'Hide', 'off', sub: 'Bring it back in Profile → Tiles'),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (pick == null) return;
+    await switch (pick) { 'up' => Board.shift(id, -1), 'down' => Board.shift(id, 1), _ => Board.move(id, pick) };
+    if (!mounted || pick == 'up' || pick == 'down') return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${Board.names[id]} ${pick == 'off' ? 'hidden' : 'moved to ${pick == 'home' ? 'Home' : 'Cards'}'}'),
+      action: SnackBarAction(label: 'Undo', onPressed: () => Board.move(id, here)),
+    ));
   }
 
   Widget _chip(Widget child, {Color? fill}) => Container(
@@ -1026,6 +1080,7 @@ class _FuelTileState extends State<_FuelTile> {
     try {
       final p = await ApiService().fuelPrices(city);
       _cache[city] = p;
+      HomeWidgets.fuel(p);
       if (mounted && city == Prefs.city.value) setState(() => _prices = p);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));

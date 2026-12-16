@@ -28,6 +28,7 @@ class Prefs {
       await _p.setBool('bento_look', true);
     }
     themeMode.value = ThemeMode.values[_p.getInt('theme_mode') ?? 0];
+    Board._load(_p);
     currency.value = _p.getString('currency') ?? '₹';
     city.value = _p.getString('city') ?? city.value;
     _importedSms = (_p.getStringList('imported_sms') ?? []).toSet();
@@ -60,6 +61,58 @@ class Prefs {
   static Future<void> markImported(Iterable<String> ids) async {
     _importedSms.addAll(ids);
     await _p.setStringList('imported_sms', _importedSms.toList());
+  }
+}
+
+/// Where each bento tile shows (Home, the Cards tab, or off) and in what order. Long-press a tile to move it;
+/// Profile → Tiles sets each one.
+class Board {
+  static const names = {
+    'hero': 'Spent this month',
+    'cards': 'Cards',
+    'fuel': 'Fuel prices',
+    'trend': 'This period vs before',
+    'allocation': 'Where it went',
+    'next': 'Next payment',
+    'usual': 'Today vs usual',
+    'stream': 'Payment stream',
+    'activity': 'Recent activity',
+  };
+  static const pages = ['home', 'cards', 'off'];
+
+  /// Every tile in order, with its page.
+  static final layout = ValueNotifier<List<(String, String)>>([for (final id in names.keys) (id, 'cards')]);
+
+  static void _load(SharedPreferences p) {
+    final saved = [
+      for (final s in p.getStringList('board') ?? <String>[])
+        if (s.split(':') case [final id, final page] when names.containsKey(id) && pages.contains(page)) (id, page)
+    ];
+    // tiles added in a later version start on Cards, after the rest
+    layout.value = [...saved, for (final id in names.keys) if (!saved.any((t) => t.$1 == id)) (id, 'cards')];
+  }
+
+  static Future<void> _save(List<(String, String)> v) async {
+    layout.value = v;
+    await Prefs._p.setStringList('board', [for (final (id, page) in v) '$id:$page']);
+  }
+
+  static String pageOf(String id) => layout.value.firstWhere((t) => t.$1 == id).$2;
+  static List<String> on(String page) => [for (final (id, p) in layout.value) if (p == page) id];
+
+  /// Puts [id] on [page]; it keeps its place in the order.
+  static Future<void> move(String id, String page) => _save([for (final t in layout.value) t.$1 == id ? (id, page) : t]);
+
+  /// Swaps [id] with the tile before ([by] -1) or after (1) it on its page.
+  static Future<void> shift(String id, int by) {
+    final v = [...layout.value], page = pageOf(id);
+    final mine = [for (var i = 0; i < v.length; i++) if (v[i].$2 == page) i];
+    final at = mine.indexWhere((i) => v[i].$1 == id), to = at + by;
+    if (to < 0 || to >= mine.length) return Future.value();
+    final a = mine[at], b = mine[to], t = v[a];
+    v[a] = v[b];
+    v[b] = t;
+    return _save(v);
   }
 }
 

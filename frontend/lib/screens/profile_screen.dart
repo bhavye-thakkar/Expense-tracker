@@ -437,6 +437,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               gap,
+              ValueListenableBuilder<List<(String, String)>>(
+                valueListenable: Board.layout,
+                builder: (_, layout, __) => Block(
+                  color: blockAmber,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const IconRing(Icons.dashboard_customize_outlined),
+                      const SizedBox(width: 12),
+                      title('Tiles'),
+                    ]),
+                    const SizedBox(height: 4),
+                    const Text('Where each tile shows. Long-press a tile to move it too.', style: TextStyle(fontSize: 13)),
+                    for (final (id, page) in layout)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(Board.names[id]!, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 8),
+                          Pills(
+                            items: const ['Home', 'Cards', 'Off'],
+                            value: Board.pages.indexOf(page),
+                            onChanged: (i) {
+                              HapticFeedback.selectionClick();
+                              Board.move(id, Board.pages[i]);
+                            },
+                          ),
+                        ]),
+                      ),
+                  ]),
+                ),
+              ),
+              gap,
               Block(
                 color: blockPeriwinkle,
                 child: ValueListenableBuilder<ThemeMode>(

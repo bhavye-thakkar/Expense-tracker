@@ -83,6 +83,18 @@ class RegularPayment {
       );
 }
 
+/// The scheduled payment that comes next, with its date and the one before it (for the progress bar).
+({RegularPayment r, DateTime due, DateTime? prev})? nextPayment(List<RegularPayment> list) {
+  ({RegularPayment r, DateTime due, DateTime? prev})? best;
+  for (final r in list) {
+    if (r.finished) continue;
+    if (best == null || r.next.isBefore(best.due)) {
+      best = (r: r, due: r.next, prev: r.done > 0 ? r.occurrence(r.done - 1) : null);
+    }
+  }
+  return best;
+}
+
 /// The user's regular payments.
 // ponytail: kept on this phone (SharedPreferences); move to the backend if the app is used on two devices.
 class RegularPayments {

@@ -70,6 +70,11 @@ class MainActivity : FlutterActivity() {
                         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf"))
                     }, PICK_REQUEST_CODE)
                 }
+                // The app wrote new values for the home-screen widgets: redraw them.
+                "updateWidgets" -> {
+                    SpendscapeWidget.refreshAll(this)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
