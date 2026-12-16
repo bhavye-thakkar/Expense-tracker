@@ -1,8 +1,10 @@
 package com.example.frontend
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -11,10 +13,11 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pendingPermission: MethodChannel.Result? = null
+    private var pendingPick: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spendscape/sms").setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "spendscape/native").setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasPermission" -> result.success(hasSmsPermission())
                 "requestPermission" -> when {
@@ -41,6 +44,15 @@ class MainActivity : FlutterActivity() {
                             }
                         }.start()
                     }
+                }
+                // A photo or PDF for the AI chat to read: {name, mime, bytes}, or null if the user backs out.
+                "pickFile" -> if (pendingPick != null) result.success(null) else {
+                    pendingPick = result
+                    startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf"))
+                    }, PICK_REQUEST_CODE)
                 }
                 else -> result.notImplemented()
             }
@@ -78,6 +90,40 @@ class MainActivity : FlutterActivity() {
         return rows
     }
 
+    @Deprecated("FlutterActivity has no ActivityResult API; this is the plain way")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_REQUEST_CODE) return
+        val result = pendingPick ?: return
+        pendingPick = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return result.success(null)
+        Thread {
+            try {
+                var name = "file"
+                var size = -1L
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        name = c.getString(0) ?: name
+                        if (!c.isNull(1)) size = c.getLong(1)
+                    }
+                }
+                if (size > MAX_FILE_BYTES) {
+                    runOnUiThread { result.error("TOO_BIG", "Over 10 MB", null) }
+                    return@Thread
+                }
+                val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                runOnUiThread {
+                    if (bytes.size > MAX_FILE_BYTES) result.error("TOO_BIG", "Over 10 MB", null)
+                    else result.success(mapOf("name" to name, "mime" to mime, "bytes" to bytes))
+                }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("READ_FAILED", e.message, null) }
+            }
+        }.start()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != SMS_REQUEST_CODE) return
@@ -87,5 +133,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val SMS_REQUEST_CODE = 4242
+        private const val PICK_REQUEST_CODE = 4243
+        private const val MAX_FILE_BYTES = 10L * 1024 * 1024 // the server takes ~10 MB of base64-encoded file
     }
 }

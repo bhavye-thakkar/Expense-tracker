@@ -85,14 +85,72 @@ def _post(url: str, body: dict) -> dict:
     return data
 
 
-def chat(system: str, messages: list[dict]) -> str:
-    """messages: [{"role": "user"|"model", "text": str}]. Returns the reply text or raises HTTPException."""
+FILE_PROMPT = (
+    "The user attached a photo or PDF: a shop bill (DMart, a restaurant, a pharmacy...), a UPI or bank screenshot, "
+    "a statement or anything else. Read it; figures from it are fine to quote. Put your answer to their message in "
+    "`reply` as markdown. If they only sent the file, say where it's from, the date, the items with prices and the "
+    "total. If the file shows money the user paid, put the total paid in `expense`, else set `expense` to null."
+)
+BILL_CATEGORIES = ["Food", "Transportation", "Shopping", "Entertainment", "Bills", "Health", "Education", "Others"]
+PAY_METHODS = ["Cash", "UPI", "Debit Card", "Credit Card", "Net Banking", "Other"]  # the Add screen's choices
+FILE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "reply": {"type": "STRING"},
+        "expense": {
+            "type": "OBJECT",
+            "nullable": True,
+            "properties": {
+                "merchant": {"type": "STRING"},
+                "amount": {"type": "NUMBER", "description": "Total paid"},
+                "category": {"type": "STRING", "enum": BILL_CATEGORIES},
+                "date": {"type": "STRING", "nullable": True, "description": "YYYY-MM-DD"},
+                "payment_method": {"type": "STRING", "nullable": True, "enum": PAY_METHODS},
+            },
+            "required": ["merchant", "amount", "category"],
+        },
+    },
+    "required": ["reply"],
+}
+
+
+def _bill(e) -> dict | None:
+    """Gemini's `expense`, checked; None if it isn't a usable payment."""
+    if not isinstance(e, dict):
+        return None
+    try:
+        amount = round(float(e.get("amount")), 2)
+    except (TypeError, ValueError):
+        return None
+    if not 0 < amount < 1e9:
+        return None
+    date = e.get("date")
+    return {
+        "merchant": " ".join(str(e.get("merchant") or "Bill").split())[:60],
+        "amount": amount,
+        "category": e.get("category") if e.get("category") in BILL_CATEGORIES else "Others",
+        "date": date if isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else None,
+        "payment_method": e.get("payment_method") if e.get("payment_method") in PAY_METHODS else None,
+    }
+
+
+def chat(system: str, messages: list[dict], attachment: dict | None = None) -> dict:
+    """messages: [{"role": "user"|"model", "text": str}]; attachment: {"mime_type", "data" (base64)}, sent with the
+    last message. Returns {"reply"}, plus "expense" (what an attached bill says was paid, or None) when a file is
+    attached. Raises HTTPException."""
     # ponytail: Flash-Lite answers in ~5s; gemini-4-hydrogen timed out (>90s) on a free key. Override with GEMINI_MODEL.
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    contents = [{"role": m["role"], "parts": [{"text": m["text"]}]} for m in messages]
+    config = {"thinkingConfig": {"thinkingLevel": "low"}}
+    if attachment:
+        # ponytail: the file goes with this one message only; follow-ups work from the reply's text about it.
+        contents[-1]["parts"].insert(0, {"inlineData": {"mimeType": attachment["mime_type"], "data": attachment["data"]}})
+        system += "\n\n" + FILE_PROMPT
+        config.update(responseMimeType="application/json", responseSchema=FILE_SCHEMA)
     data = _post(f"{BASE_URL}/models/{model}:generateContent", {
         "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": m["role"], "parts": [{"text": m["text"]}]} for m in messages],
-        "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
+        "contents": contents,
+        "generationConfig": config,
     })
     try:
         parts = data["candidates"][0]["content"]["parts"]
@@ -101,7 +159,15 @@ def chat(system: str, messages: list[dict]) -> str:
         reply = ""
     if not reply:
         raise HTTPException(status_code=502, detail="Gemini returned no reply")
-    return reply
+    if not attachment:
+        return {"reply": reply}
+    try:
+        out = json.loads(reply)
+    except ValueError:
+        return {"reply": reply}  # it answered in plain text after all: show that
+    if not isinstance(out, dict) or not str(out.get("reply") or "").strip():
+        raise HTTPException(status_code=502, detail="Gemini returned no reply")
+    return {"reply": str(out["reply"]), "expense": _bill(out.get("expense"))}
 
 
 def decide_categories(items: list[dict]) -> dict:

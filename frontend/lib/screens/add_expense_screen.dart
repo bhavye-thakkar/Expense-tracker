@@ -13,9 +13,13 @@ import 'home_screen.dart';
 class AddExpenseScreen extends StatefulWidget {
   final Function() onExpenseAdded;
 
+  /// Filled in ahead, e.g. from a bill the AI read; the user checks it and saves.
+  final Expense? draft;
+
   const AddExpenseScreen({
     Key? key,
     required this.onExpenseAdded,
+    this.draft,
   }) : super(key: key);
 
   @override
@@ -47,6 +51,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   // Cash and UPI are the two big buttons; these are the small ones under them.
   final _otherMethods = ['Debit Card', 'Credit Card', 'Net Banking', 'Other'];
   String _repeat = repeatChoices.first;
+  final _everyController = TextEditingController(text: '2'); // Custom: every N ...
+  String _everyUnit = 'week'; // ... days / weeks / months
+  final _timesController = TextEditingController(); // stop after N payments; empty = no end
   final _tags = <String>{}; // picked by hand
 
   // Loaded while the form is filled in, for the "already there?" check on save.
@@ -56,6 +63,27 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   void initState() {
     super.initState();
     _existing; // start loading now
+    final d = widget.draft;
+    if (d != null) {
+      _amountController.text = d.amount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+      _descriptionController.text = d.description;
+      _selectedCategory = _categories.contains(d.category) ? d.category : 'Other';
+      if (['Cash', 'UPI', ..._otherMethods].contains(d.paymentMethod)) _selectedPaymentMethod = d.paymentMethod;
+      _selectedDate = d.date;
+    }
+  }
+
+  bool get _later => DateUtils.dateOnly(_selectedDate).isAfter(DateUtils.dateOnly(DateTime.now()));
+
+  /// 'day' | 'week' | 'month' and how many of them between payments, for the picked repeat.
+  (String, int) get _every => _repeat == 'Custom'
+      ? (_everyUnit, int.tryParse(_everyController.text) ?? 1)
+      : (const ['day', 'day', 'week', 'month'][repeatChoices.indexOf(_repeat)], 1);
+
+  /// "every 2 weeks", "every month".
+  String get _howOften {
+    final (unit, n) = _every;
+    return 'every ${n == 1 ? unit : '$n ${unit}s'}';
   }
 
   /// "Already there?" for an expense with the same amount on the same day. True = add it anyway.
@@ -82,7 +110,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      lastDate: DateTime(DateTime.now().year + 5), // a later day schedules it (with a reminder the day before)
     );
     if (picked != null && picked != _selectedDate) {
       setState(() => _selectedDate = picked);
@@ -117,39 +145,52 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         }
 
         final amount = double.parse(_amountController.text);
-        final dup = findDuplicate(await _existing, amount, _selectedDate);
-        if (dup != null && !await _addAnyway(dup)) return;
+        final repeats = _repeat != repeatChoices.first, later = _later;
+        final times = repeats ? int.tryParse(_timesController.text.trim()) : 1;
+        if (!later) {
+          final dup = findDuplicate(await _existing, amount, _selectedDate);
+          if (dup != null && !await _addAnyway(dup)) return;
+        }
 
-        final repeats = _repeat != repeatChoices.first;
         final note = _descriptionController.text.trim();
         final name = note.isEmpty ? _selectedCategory! : note;
-        final day = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
-        await _apiService.createExpense(Expense(
-          date: _selectedDate,
-          category: _selectedCategory!,
-          amount: amount,
-          description: repeats ? '$regularMark$name' : note,
-          paymentMethod: _selectedPaymentMethod!,
-          tags: _tags.toList(),
-        ));
-        if (repeats) {
-          // this one counts as the first; the next ones are added when the app opens on their day
+        final day = DateUtils.dateOnly(_selectedDate);
+        if (!later) {
+          await _apiService.createExpense(Expense(
+            date: _selectedDate,
+            category: _selectedCategory!,
+            amount: amount,
+            description: repeats ? '$regularMark$name' : note,
+            paymentMethod: _selectedPaymentMethod!,
+            tags: _tags.toList(),
+          ));
+        }
+        // A later day, or more to come: the app adds them when it opens on their day, with a reminder the day before.
+        if (later || times == null || times > 1) {
+          final (every, interval) = _every;
           await RegularPayments.add(RegularPayment(
             id: '${DateTime.now().millisecondsSinceEpoch}',
             name: name,
             category: _selectedCategory!,
             paymentMethod: _selectedPaymentMethod!,
-            every: const ['day', 'week', 'month'][repeatChoices.indexOf(_repeat) - 1],
+            every: every,
+            interval: interval,
+            times: times,
             amount: amount,
             start: day,
-            done: 1,
+            done: later ? 0 : 1, // added today, this one counts as the first
           ));
         }
         widget.onExpenseAdded();
 
         if (mounted) {
+          final on = DateFormat('d MMM').format(day);
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(repeats ? '🔁 Saved. It adds itself ${_repeat.toLowerCase()} now' : 'Expense added')));
+              content: Text(!repeats
+                  ? (later ? '📅 Scheduled for $on. You get a reminder the day before' : 'Expense added')
+                  : later
+                      ? '🔁 Starts $on, then adds itself $_howOften'
+                      : '🔁 Saved. It adds itself $_howOften now')));
           Navigator.pop(context);
         }
       } catch (e) {
@@ -251,12 +292,55 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 value: repeatChoices.indexOf(_repeat),
                 onChanged: (i) => setState(() => _repeat = repeatChoices[i]),
               ),
-              if (_repeat != repeatChoices.first)
+              if (_repeat == 'Custom') ...[
+                const SizedBox(height: 12),
+                Row(children: [
+                  const Text('Every', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 72,
+                    child: TextFormField(
+                      controller: _everyController,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) => (int.tryParse(v ?? '') ?? 0) >= 1 ? null : '1 or more',
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Pills(
+                      items: const ['days', 'weeks', 'months'],
+                      value: const ['day', 'week', 'month'].indexOf(_everyUnit),
+                      onChanged: (i) => setState(() => _everyUnit = const ['day', 'week', 'month'][i]),
+                    ),
+                  ),
+                ]),
+              ],
+              if (_repeat != repeatChoices.first) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _timesController,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                      labelText: 'Stop after how many payments? (optional)', hintText: '12 for a year of EMIs'),
+                  validator: (v) => v == null || v.trim().isEmpty || (int.tryParse(v.trim()) ?? 0) >= 1
+                      ? null
+                      : 'A whole number, or leave it empty',
+                ),
+              ],
+              if (_repeat != repeatChoices.first || _later)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                      'Added on its own ${_repeat.toLowerCase()} from ${DateFormat('d MMM').format(_selectedDate)}. '
-                      'Stop it any time in Profile.',
+                      _repeat == repeatChoices.first
+                          ? 'Added on its own on ${DateFormat('d MMM').format(_selectedDate)}, '
+                              'with a reminder the day before.'
+                          : 'Added on its own $_howOften from ${DateFormat('d MMM').format(_selectedDate)}'
+                              '${(int.tryParse(_timesController.text.trim()) ?? 0) > 0 ? ', ${_timesController.text.trim()} times' : ''}'
+                              '${_every == ('day', 1) ? '' : ', with a reminder the day before each'}. '
+                              'Stop it any time in Profile.',
                       style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
                 ),
               const SizedBox(height: 24),
@@ -295,7 +379,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 onPressed: _isLoading ? null : _submitExpense,
                 child: _isLoading
                     ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: cs.surface))
-                    : const Text('Save expense'),
+                    : Text(_later ? 'Schedule payment' : 'Save expense'),
               ),
             ],
           ),

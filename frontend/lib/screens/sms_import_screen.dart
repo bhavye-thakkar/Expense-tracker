@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/lends.dart';
+import '../services/notify.dart';
 import '../services/regular_payments.dart';
 import '../services/sms_parser.dart';
 import '../services/sms_service.dart';
@@ -51,6 +53,16 @@ Future<int> pendingSmsCount() async {
 /// One expense that was added from an SMS.
 typedef SmsAdded = ({ParsedTransaction t, String category, String? item});
 
+/// A UPI / bank transfer that wasn't to a shop or for something bought: most likely money sent to a person,
+/// so maybe a loan. (Gemini puts transfers to people in Others and guesses no item for them.)
+// ponytail: heuristic; with Gemini down, any unknown UPI payee counts. It only asks, so a wrong guess costs a tap.
+bool sentToAPerson(SmsAdded a) =>
+    a.category == 'Others' &&
+    a.item == null &&
+    a.t.tags.isEmpty &&
+    (a.t.paymentMethod == 'UPI' || a.t.paymentMethod == 'Bank Transfer') &&
+    a.t.merchant != 'Unknown';
+
 bool _autoRunning = false;
 
 /// Adds new bank / UPI debits since the picked date as expenses, no review step: category and "what you
@@ -77,7 +89,11 @@ Future<List<SmsAdded>> autoImportSms() async {
       } catch (_) {/* AI down: they land in Others, with the merchant as the description */}
       for (final t in batch) {
         final c = cats[t.smsId];
-        final category = c != null && Constants.expenseCategories.contains(c.category) ? c.category : 'Others';
+        final category = t.tags.contains('EMI')
+            ? 'Bills'
+            : c != null && Constants.expenseCategories.contains(c.category)
+                ? c.category
+                : 'Others';
         try {
           await api.createExpense(Expense(
             date: t.date,
@@ -85,9 +101,17 @@ Future<List<SmsAdded>> autoImportSms() async {
             amount: t.amount,
             description: c?.item == null ? t.merchant : '${c!.item} · ${t.merchant}',
             paymentMethod: t.paymentMethod,
+            tags: t.tags, // EMI, Auto-pay
           ));
           await Prefs.markImported([t.smsId]); // right after saving, so a crash midway can't add it twice
-          added.add((t: t, category: category, item: c?.item));
+          final a = (t: t, category: category, item: c?.item);
+          added.add(a);
+          // only fresh ones: a first import of the last 30 days shouldn't ask about every old transfer
+          if (sentToAPerson(a) && DateTime.now().difference(t.date).inHours < 48) {
+            await Notify.show(t.smsId, 'Sent ${money(t.amount)} to ${t.merchant}',
+                'Lent it? Tap and we\'ll remind you to take it back.',
+                payload: lentPayload(t.merchant, t.amount, t.date));
+          }
         } catch (_) {/* not marked: it's retried on the next run */}
       }
     }

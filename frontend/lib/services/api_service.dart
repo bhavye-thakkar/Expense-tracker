@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';  // Fixed import
@@ -459,6 +460,14 @@ class ApiService {
     if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not delete the group'));
   }
 
+  /// Renames a group and/or switches it between 'split' and 'track'. Only its maker can.
+  Future<Group> updateGroup(int groupId, {required String name, required String kind}) async {
+    final r = await http.patch(Uri.parse('$baseUrl/groups/$groupId'),
+        headers: _headers, body: jsonEncode({'name': name, 'kind': kind}));
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not save the group'));
+    return Group.fromJson(jsonDecode(_text(r)));
+  }
+
   /// Adds someone by their 6-digit Spendscape number, or by email.
   Future<GroupMember> addGroupMember(int groupId, String numberOrEmail) async {
     final who = numberOrEmail.replaceAll(' ', '');
@@ -478,13 +487,34 @@ class ApiService {
   }
 
   // ---- Gemini (server keeps the API key) ----
-  /// messages: [{'role': 'user'|'model', 'text': ...}] -> reply text.
-  Future<String> aiChat(List<Map<String, String>> messages) async {
+  /// messages: [{'role': 'user'|'model', 'text': ...}]; [file] (a photo or PDF) goes with the last one.
+  /// Returns the reply and, when the file is a bill or receipt, what it says was paid, as an expense to check and add.
+  Future<({String reply, Expense? bill})> aiChat(List<Map<String, String>> messages,
+      {({String mime, Uint8List bytes})? file}) async {
     final r = await http
-        .post(Uri.parse('$baseUrl/ai/chat'), headers: _headers, body: jsonEncode({'messages': messages}))
-        .timeout(const Duration(seconds: 60));
+        .post(Uri.parse('$baseUrl/ai/chat'),
+            headers: _headers,
+            body: jsonEncode({
+              'messages': messages,
+              if (file != null) 'attachment': {'mime_type': file.mime, 'data': base64Encode(file.bytes)},
+            }))
+        .timeout(Duration(seconds: file == null ? 60 : 120));
     if (r.statusCode != 200) throw Exception(_detail(_text(r), 'AI is taking a nap'));
-    return (jsonDecode(_text(r)) as Map<String, dynamic>)['reply'] as String;
+    final j = jsonDecode(_text(r)) as Map<String, dynamic>;
+    final e = j['expense'] as Map<String, dynamic>?;
+    final now = DateTime.now(), billDay = DateTime.tryParse(e?['date'] ?? '');
+    return (
+      reply: j['reply'] as String,
+      bill: e == null
+          ? null
+          : Expense(
+              date: billDay == null || billDay.isAfter(now) ? now : billDay, // a misread future date isn't a schedule
+              category: e['category'] as String,
+              amount: (e['amount'] as num).toDouble(),
+              description: e['merchant'] as String,
+              paymentMethod: (e['payment_method'] as String?) ?? '',
+            ),
+    );
   }
 
   /// items: {id: text} -> {id: (category, confidence, fromGemini, item)}; item is Gemini's guess of

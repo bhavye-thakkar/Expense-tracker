@@ -2,8 +2,9 @@ import 'package:expense_tracker/models/expense.dart';
 import 'package:expense_tracker/services/regular_payments.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-RegularPayment _r(String every, DateTime start, {int done = 0}) => RegularPayment(
-    id: '1', name: 'Rent', category: 'Bills', paymentMethod: 'UPI', every: every, amount: 8000, start: start, done: done);
+RegularPayment _r(String every, DateTime start, {int done = 0, int interval = 1, int? times}) => RegularPayment(
+    id: '1', name: 'Rent', category: 'Bills', paymentMethod: 'UPI', every: every, amount: 8000, start: start,
+    done: done, interval: interval, times: times);
 
 void main() {
   test('monthly on the 31st lands on the last day of short months', () {
@@ -47,5 +48,35 @@ void main() {
   test('message says what was added and what was already there', () {
     expect(regularAddedMessage((added: 1, skipped: 0)), '🔁 Added 1 regular payment');
     expect(regularAddedMessage((added: 2, skipped: 1)), '🔁 Added 2 regular payments · 1 was already there');
+  });
+
+  test('custom interval: every 2 weeks, every 3 months', () {
+    expect(_r('week', DateTime(2026, 12, 16), interval: 2).occurrence(1), DateTime(2026, 12, 30));
+    final q = _r('month', DateTime(2026, 11, 30), interval: 3);
+    expect([q.occurrence(1), q.occurrence(2)], [DateTime(2027, 2, 28), DateTime(2027, 5, 30)]);
+    expect(_r('day', DateTime(2026, 12, 1), interval: 10, done: 1).dueBy(DateTime(2026, 12, 25)),
+        [DateTime(2026, 12, 11), DateTime(2026, 12, 21)]);
+  });
+
+  test('times: stops after the last one, a one-off waits for its day', () {
+    final emi = _r('month', DateTime(2026, 1, 5), times: 3);
+    expect(emi.dueBy(DateTime(2026, 12, 31)), [DateTime(2026, 1, 5), DateTime(2026, 2, 5), DateTime(2026, 3, 5)]);
+    expect(emi.copyWith(done: 2).finished, isFalse);
+    expect(emi.copyWith(done: 3).finished, isTrue);
+    expect(emi.copyWith(done: 3).dueBy(DateTime(2027, 6, 1)), isEmpty);
+
+    final once = _r('day', DateTime(2026, 12, 25), times: 1);
+    expect(once.dueBy(DateTime(2026, 12, 24, 23)), isEmpty); // not yet
+    expect(once.dueBy(DateTime(2026, 12, 26)), [DateTime(2026, 12, 25)]); // once, not twice
+  });
+
+  test('label and save/load keep interval and times', () {
+    expect(_r('month', DateTime(2026, 1, 1)).label, 'every month');
+    expect(_r('week', DateTime(2026, 1, 1), interval: 2, times: 12, done: 3).label, 'every 2 weeks · 3 of 12 done');
+    expect(_r('day', DateTime(2026, 1, 1), times: 1).label, 'once');
+    final back = RegularPayment.fromJson(_r('week', DateTime(2026, 1, 1), interval: 2, times: 6).toJson());
+    expect([back.interval, back.times], [2, 6]);
+    final old = Map<String, dynamic>.from(_r('week', DateTime(2026, 1, 1)).toJson())..remove('interval')..remove('times');
+    expect([RegularPayment.fromJson(old).interval, RegularPayment.fromJson(old).times], [1, null]); // saved before this
   });
 }

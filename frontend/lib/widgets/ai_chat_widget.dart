@@ -1,12 +1,25 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import '../models/expense.dart';
+import '../screens/add_expense_screen.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
+import '../utils/prefs.dart';
 import 'motion.dart';
 
+/// One chat line. [file]: the name of a photo / PDF sent with it. [bill]: what a bill in it says was paid.
+typedef _Msg = ({String role, String text, String? file, Expense? bill});
+
+/// Photo and PDF types Gemini (and the server) take.
+const _fileTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
+
 /// Gemini chat about the user's money. The backend holds the API key and adds the user's own
-/// expense data to the prompt, so the app only sends the conversation.
+/// expense data to the prompt, so the app only sends the conversation, plus a photo or PDF (a DMart bill,
+/// a UPI screenshot) when one is attached; a bill comes back with an Add button.
 class AIChatWidget extends StatefulWidget {
   const AIChatWidget({Key? key}) : super(key: key);
 
@@ -18,8 +31,12 @@ class _AIChatWidgetState extends State<AIChatWidget> {
   final _api = ApiService();
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  final List<Map<String, String>> _messages = []; // {'role': 'user'|'model', 'text': ...}
+  final List<_Msg> _messages = [];
   bool _isTyping = false;
+  ({String name, String mime, Uint8List bytes})? _file; // attached, goes with the next message
+
+  static const _native = MethodChannel('spendscape/native');
+  static final _canAttach = !kIsWeb && Platform.isAndroid; // the picker is in MainActivity.kt
 
   static const _starters = [
     (Icons.pie_chart_outline_rounded, blockIndigo, 'Where did my money go this month?'),
@@ -35,32 +52,57 @@ class _AIChatWidgetState extends State<AIChatWidget> {
     super.dispose();
   }
 
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _pickFile() async {
+    HapticFeedback.selectionClick();
+    try {
+      final f = await _native.invokeMapMethod<String, dynamic>('pickFile');
+      if (f == null || !mounted) return;
+      final mime = f['mime'] as String;
+      if (!_fileTypes.contains(mime)) return _say('Send a photo (JPG, PNG, WebP, HEIC) or a PDF');
+      setState(() => _file = (name: f['name'] as String, mime: mime, bytes: f['bytes'] as Uint8List));
+    } on PlatformException catch (e) {
+      if (mounted) _say(e.code == 'TOO_BIG' ? 'That file is over 10 MB' : 'Could not open that file');
+    }
+  }
+
   Future<void> _send(String text) async {
     text = text.trim();
-    if (text.isEmpty || _isTyping) return;
+    final file = _file;
+    if ((text.isEmpty && file == null) || _isTyping) return;
+    if (text.isEmpty) text = 'Read this for me';
     HapticFeedback.lightImpact();
     _input.clear();
     setState(() {
-      _messages.add({'role': 'user', 'text': text});
+      _messages.add((role: 'user', text: text, file: file?.name, bill: null));
+      _file = null;
       _isTyping = true;
     });
     _toBottom();
     try {
       // The server takes at most 50 turns; send the recent ones, starting on a user turn.
       var recent = _messages.sublist(_messages.length > 40 ? _messages.length - 40 : 0);
-      if (recent.first['role'] != 'user') recent = recent.sublist(1);
-      final reply = await _api.aiChat(recent);
-      if (mounted) setState(() => _messages.add({'role': 'model', 'text': reply}));
+      if (recent.first.role != 'user') recent = recent.sublist(1);
+      final r = await _api.aiChat([
+        for (final m in recent) {'role': m.role, 'text': m.text}
+      ], file: file == null ? null : (mime: file.mime, bytes: file.bytes));
+      if (mounted) setState(() => _messages.add((role: 'model', text: r.reply, file: null, bill: r.bill)));
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '');
       if (mounted) {
-        setState(() => _messages.add({
-              'role': 'model',
-              'text': msg.contains('GEMINI_API_KEY')
-                  ? 'The server has no **Gemini API key** yet.\n\n'
-                      'Set `GEMINI_API_KEY` where the backend runs, restart it, and ask again.'
-                  : 'Could not reach Gemini ($msg). Try again.',
-            }));
+        setState(() {
+          _file ??= file; // so it can be sent again
+          _messages.add((
+            role: 'model',
+            text: msg.contains('GEMINI_API_KEY')
+                ? 'The server has no **Gemini API key** yet.\n\n'
+                    'Set `GEMINI_API_KEY` where the backend runs, restart it, and ask again.'
+                : 'Could not reach Gemini ($msg). Try again.',
+            file: null,
+            bill: null,
+          ));
+        });
       }
     } finally {
       if (mounted) setState(() => _isTyping = false);
@@ -125,9 +167,9 @@ class _AIChatWidgetState extends State<AIChatWidget> {
           ),
       ]);
 
-  Widget _bubble(Map<String, String> m, ColorScheme cs) {
-    final me = m['role'] == 'user';
-    return Align(
+  Widget _bubble(_Msg m, ColorScheme cs) {
+    final me = m.role == 'user';
+    final bubble = Align(
       alignment: me ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -143,9 +185,25 @@ class _AIChatWidgetState extends State<AIChatWidget> {
           ),
         ),
         child: me
-            ? Text(m['text']!, style: TextStyle(color: cs.surface, fontSize: 15))
+            ? Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                if (m.file != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.attach_file_rounded, size: 16, color: cs.surface),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(m.file!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: cs.surface, fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    ]),
+                  ),
+                Text(m.text, style: TextStyle(color: cs.surface, fontSize: 15)),
+              ])
             : MarkdownBody(
-                data: m['text']!,
+                data: m.text,
                 selectable: true,
                 styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
                   p: TextStyle(color: cs.onSurface, fontSize: 15, height: 1.4),
@@ -153,6 +211,21 @@ class _AIChatWidgetState extends State<AIChatWidget> {
               ),
       ),
     );
+    final bill = m.bill;
+    if (bill == null) return bubble;
+    // A bill: offer it as an expense, opened in the Add screen to check before saving.
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      bubble,
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: OutlinedButton.icon(
+          onPressed: () => Navigator.push(
+              context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, draft: bill))),
+          icon: const Icon(Icons.add_rounded),
+          label: Text('Add ${money(bill.amount)} · ${bill.description}', overflow: TextOverflow.ellipsis),
+        ),
+      ),
+    ]);
   }
 
   Widget _typing(ColorScheme cs) => Align(
@@ -169,32 +242,49 @@ class _AIChatWidgetState extends State<AIChatWidget> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          child: Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _input,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.send,
-                onSubmitted: _send,
-                decoration: InputDecoration(
-                  hintText: 'Ask about your money',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-                  enabledBorder:
-                      OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
-                  focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(28), borderSide: BorderSide(color: cs.onSurface, width: 1.5)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_file != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InputChip(
+                  avatar: Icon(_file!.mime == 'application/pdf' ? Icons.picture_as_pdf_outlined : Icons.image_outlined),
+                  label: Text(_file!.name, overflow: TextOverflow.ellipsis),
+                  onDeleted: () => setState(() => _file = null),
+                  deleteButtonTooltipMessage: 'Remove file',
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            RoundButton(
-              icon: Icons.arrow_upward_rounded,
-              label: 'Send',
-              fill: cs.onSurface,
-              onTap: () => _send(_input.text),
-            ),
+            Row(children: [
+              if (_canAttach) ...[
+                RoundButton(icon: Icons.attach_file_rounded, label: 'Attach a bill, photo or PDF', onTap: _pickFile),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: _send,
+                  decoration: InputDecoration(
+                    hintText: _file != null ? 'Ask about it, or just send' : 'Ask about your money',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                    enabledBorder:
+                        OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
+                    focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(28),
+                        borderSide: BorderSide(color: cs.onSurface, width: 1.5)),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              RoundButton(
+                icon: Icons.arrow_upward_rounded,
+                label: 'Send',
+                fill: cs.onSurface,
+                onTap: () => _send(_input.text),
+              ),
+            ]),
           ]),
         ),
       );
@@ -246,7 +336,7 @@ class AiChatPage extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child: PageTitle('Ask AI', under: 'Answers from your own expenses, by Gemini'),
+              child: PageTitle('Ask AI', under: 'About your expenses, or a bill you attach. By Gemini'),
             ),
             Expanded(child: AIChatWidget()),
           ]),

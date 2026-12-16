@@ -272,6 +272,18 @@ def delete_group_expense(db, group_id: int, expense_id: int, user_id: int):
     return {"message": "Expense deleted successfully"}
 
 
+def update_group(db, group_id: int, user_id: int, name: str = None, kind: str = None):
+    """Renames a group and/or changes its kind. Only the person who made it can. Expenses already in it keep
+    their splits; the new kind applies to the ones added after."""
+    group = _get_group(db, group_id)
+    if group.created_by != user_id:
+        raise HTTPException(status_code=403, detail="Only the person who made the group can edit it")
+    changes = {k: v for k, v in {"name": name, "kind": kind}.items() if v is not None}
+    if changes:
+        db.groups.update_one({"id": group.id}, {"$set": changes})
+    return Doc({**group, **changes})
+
+
 def delete_group(db, group_id: int, user_id: int):
     """Deletes a group with its members and expenses. Only the person who made it can."""
     group = _get_group(db, group_id)

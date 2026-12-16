@@ -170,6 +170,16 @@ def create_group(
     return crud.create_group(db, group.name, current_user.id, group.kind)
 
 
+@app.patch("/groups/{group_id}", response_model=schemas.Group)
+def update_group(
+    group_id: int,
+    body: schemas.GroupUpdate,
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    return crud.update_group(db, group_id, current_user.id, body.name, body.kind)
+
+
 @app.delete("/groups/{group_id}")
 def delete_group(
     group_id: int,
@@ -282,14 +292,15 @@ def group_summary(
     return crud.get_group_summary(db, group_id, current_user.id)
 
 
-@app.post("/ai/chat", response_model=schemas.ChatReply)
+@app.post("/ai/chat", response_model=schemas.ChatReply, response_model_exclude_none=True)
 def ai_chat(
     body: schemas.ChatRequest,
     db=Depends(get_db),
     current_user=Depends(get_current_user)
 ):
     system = gemini.SYSTEM_PROMPT + "\n\n" + crud.spending_summary(db, current_user)
-    return {"reply": gemini.chat(system, [m.model_dump() for m in body.messages])}
+    attachment = body.attachment.model_dump() if body.attachment else None
+    return gemini.chat(system, [m.model_dump() for m in body.messages], attachment)
 
 
 @app.post("/ai/categorize", response_model=schemas.CategorizeResponse, response_model_exclude_none=True)

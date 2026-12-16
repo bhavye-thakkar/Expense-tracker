@@ -106,6 +106,12 @@ class GroupCreate(GroupBase):
     pass
 
 
+class GroupUpdate(BaseModel):
+    """Rename a group or switch it between splitting and just tracking. Leave a field out to keep it."""
+    name: Optional[constr(strip_whitespace=True, min_length=1)] = None
+    kind: Optional[Literal["split", "track"]] = None
+
+
 class Group(GroupBase):
     id: int
     created_by: int
@@ -159,12 +165,29 @@ class ChatMessage(BaseModel):
     text: constr(min_length=1, max_length=4000)
 
 
+class Attachment(BaseModel):
+    """A photo or PDF sent with the last message: a DMart bill, a UPI screenshot, a statement."""
+    mime_type: Literal["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "application/pdf"]
+    data: constr(min_length=1, max_length=14_000_000)  # base64 of a file up to ~10 MB
+
+
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=50)
+    attachment: Optional[Attachment] = None
+
+
+class BillExpense(BaseModel):
+    """What an attached bill says was paid, for the app to offer as a new expense."""
+    merchant: str
+    amount: float
+    category: str
+    date: Optional[str] = None  # YYYY-MM-DD, when the bill shows one
+    payment_method: Optional[str] = None
 
 
 class ChatReply(BaseModel):
     reply: str
+    expense: Optional[BillExpense] = None  # only when the attachment shows money paid
 
 
 class CategorizeItem(BaseModel):

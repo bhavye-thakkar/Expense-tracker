@@ -12,9 +12,9 @@ class SmsMessage {
   const SmsMessage({required this.id, required this.address, required this.body, required this.date});
 }
 
-/// Thin wrapper over the `spendscape/sms` channel in MainActivity.kt (Android only).
+/// Thin wrapper over the SMS calls of the `spendscape/native` channel in MainActivity.kt (Android only).
 class SmsService {
-  static const _channel = MethodChannel('spendscape/sms');
+  static const _channel = MethodChannel('spendscape/native');
 
   static bool get _supported => !kIsWeb && Platform.isAndroid;
 

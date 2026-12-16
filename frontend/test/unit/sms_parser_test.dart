@@ -118,4 +118,36 @@ void main() {
     final t = parseSms('1', 'AD-HDFCBK', _positives.first.$3, _date)!;
     expect(describe(t), '₹250.00 at Swiggy via UPI');
   });
+
+  // (name, sender, body, merchant, paymentMethod, tags)
+  const emiAndAutoPay = <(String, String, String, String, String, List<String>)>[
+    ('NACH loan instalment', 'AD-HDFCBK',
+        'Rs.5,000.00 debited from a/c XX1234 on 05-12-24 for ACH D- BAJAJ FINANCE LTD. Avl Bal Rs.10,000.00',
+        'Bajaj Finance Ltd', 'Bank Transfer', ['Auto-pay']),
+    ('bank EMI', 'VM-HDFCBK',
+        'Your EMI of Rs 2,345.00 for Loan A/c XX9876 has been debited on 05-Dec-24. -HDFC Bank',
+        'HDFC Bank', 'Others', ['EMI']),
+    ('EMI by NACH', 'JD-ICICIB',
+        'Dear Customer, EMI of INR 8,500.00 debited from Acct XX789 via NACH towards Loan 12345678 on 05-Dec-24.',
+        'ICICI Bank', 'Bank Transfer', ['EMI', 'Auto-pay']),
+    ('UPI AutoPay subscription', 'AD-HDFCBK',
+        'Rs.199.00 debited from A/c XX1234 for UPI AutoPay mandate NETFLIX. UPI Ref 434500002222',
+        'Netflix', 'UPI', ['Auto-pay']),
+    ('card standing instruction', 'AD-SBICRD',
+        'SI Txn of Rs.649.00 on your SBI Credit Card ending 7788 at SPOTIFY executed on 05/12/24. Avl Lmt Rs.50,000',
+        'Spotify', 'Credit Card', ['Auto-pay']),
+    ('plain UPI has no tags', 'BZ-KOTAKB',
+        'Sent Rs.250.00 from Kotak Bank AC X4321 to achal.stores@ybl on 15-12-24.UPI Ref 434500001111.',
+        'Achal Stores', 'UPI', []),
+  ];
+  group('EMI and auto-pay', () {
+    for (final (name, sender, body, merchant, method, tags) in emiAndAutoPay) {
+      test(name, () {
+        final t = parseSms('1', sender, body, _date)!;
+        expect([t.merchant, t.paymentMethod, t.tags], [merchant, method, tags]);
+      });
+    }
+    test('an EMI reminder is still not a payment',
+        () => expect(parseSms('1', 'AD-HDFCBK', 'Your EMI of Rs 2,345 is due on 05-Jan-25. Keep balance.', _date), isNull));
+  });
 }

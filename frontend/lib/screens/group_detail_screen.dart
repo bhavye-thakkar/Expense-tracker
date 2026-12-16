@@ -11,7 +11,10 @@ import '../utils/prefs.dart';
 class GroupDetailScreen extends StatefulWidget {
   final Group group;
 
-  const GroupDetailScreen({Key? key, required this.group}) : super(key: key);
+  /// Called with the group after its maker renames it or changes its kind.
+  final ValueChanged<Group>? onEdited;
+
+  const GroupDetailScreen({Key? key, required this.group, this.onEdited}) : super(key: key);
 
   @override
   _GroupDetailScreenState createState() => _GroupDetailScreenState();
@@ -19,6 +22,7 @@ class GroupDetailScreen extends StatefulWidget {
 
 class _GroupDetailScreenState extends State<GroupDetailScreen> {
   final ApiService _apiService = ApiService();
+  late Group _group = widget.group;
   List<GroupExpense> _expenses = [];
   Map<int, String> _userNames = {};  // Cache for user names
   List<Map<String, dynamic>> _summary = []; // paid / share / balance per member
@@ -33,7 +37,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   Future<void> _loadSummary() async {
     try {
-      final s = await _apiService.getGroupSummary(widget.group.id);
+      final s = await _apiService.getGroupSummary(_group.id);
       if (mounted) setState(() => _summary = s);
     } catch (_) {/* strip just stays hidden */}
   }
@@ -62,7 +66,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     );
     if (who == null || who.isEmpty) return;
     try {
-      final m = await _apiService.addGroupMember(widget.group.id, who);
+      final m = await _apiService.addGroupMember(_group.id, who);
       await _loadGroupMembers();
       await _loadSummary();
       if (mounted) {
@@ -101,9 +105,9 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           ),
           if (me != null)
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text(widget.group.splits ? 'Your share' : 'You spent',
+              Text(_group.splits ? 'Your share' : 'You spent',
                   style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(.8))),
-              Text(money((me[widget.group.splits ? 'share' : 'paid'] as num).toDouble(), decimals: 0),
+              Text(money((me[_group.splits ? 'share' : 'paid'] as num).toDouble(), decimals: 0),
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ]),
         ]),
@@ -128,7 +132,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: LabelValue('Spent', money((m['paid'] as num).toDouble()), icon: Icons.payments_outlined)),
-            if (widget.group.splits)
+            if (_group.splits)
               Expanded(child: LabelValue('Their share', money((m['share'] as num).toDouble()), icon: Icons.pie_chart_outline)),
           ]),
           const SizedBox(height: 16),
@@ -192,11 +196,11 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 ),
               ]),
               const Spacer(),
-              Text(widget.group.splits ? 'Spent ${money(paid, decimals: 0)}' : 'Spent',
+              Text(_group.splits ? 'Spent ${money(paid, decimals: 0)}' : 'Spent',
                   style: TextStyle(color: ink.withOpacity(.75), fontSize: 13)),
               const SizedBox(height: 2),
               Text(
-                !widget.group.splits
+                !_group.splits
                     ? money(paid, decimals: 0)
                     : settled
                         ? 'Settled'
@@ -215,7 +219,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   Future<void> _loadGroupMembers() async {
     try {
-      final members = await _apiService.getGroupMembers(widget.group.id);
+      final members = await _apiService.getGroupMembers(_group.id);
       setState(() {
         _userNames = {for (var member in members) member.id: member.name};
       });
@@ -228,7 +232,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     _loadSummary();
     setState(() => _isLoading = true);
     try {
-      final expenses = await _apiService.getGroupExpenses(widget.group.id);
+      final expenses = await _apiService.getGroupExpenses(_group.id);
       setState(() => _expenses = expenses);
     } catch (e) {
       if (mounted) {
@@ -250,19 +254,66 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           if (mounted) setState(() => _expenses.insert(index.clamp(0, _expenses.length), expense));
         },
         commit: () async {
-          await _apiService.deleteGroupExpense(widget.group.id, expense.id);
+          await _apiService.deleteGroupExpense(_group.id, expense.id);
           if (mounted) _loadSummary();
         });
   }
 
-  bool get _isMaker => _apiService.me?['id'] == widget.group.createdBy;
+  bool get _isMaker => _apiService.me?['id'] == _group.createdBy;
+
+  /// Rename, or switch between splitting bills and just tracking. Only the group's maker sees this.
+  Future<void> _editGroup() async {
+    final name = TextEditingController(text: _group.name);
+    var kind = _group.kind;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Edit group'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Name'),
+            ),
+            const SizedBox(height: 16),
+            Pills(
+              items: const ['Split bills', 'Just track'],
+              value: kind == 'track' ? 1 : 0,
+              onChanged: (i) => set(() => kind = i == 1 ? 'track' : 'split'),
+            ),
+            const SizedBox(height: 8),
+            const Text('A new kind applies to expenses added from now on.', style: TextStyle(fontSize: 13)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || name.text.trim().isEmpty) return;
+    try {
+      final g = await _apiService.updateGroup(_group.id, name: name.text.trim(), kind: kind);
+      if (!mounted) return;
+      setState(() => _group = g);
+      widget.onEdited?.call(g);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Group saved')));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+      }
+    }
+  }
 
   /// Asks, then goes back to the group list, which hides the group and offers Undo before deleting it.
   Future<void> _deleteGroup() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Delete "${widget.group.name}"?'),
+        title: Text('Delete "${_group.name}"?'),
         content: const Text('The group and all its expenses are deleted for every member.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -278,8 +329,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       context,
       MaterialPageRoute(
         builder: (context) => AddGroupExpenseScreen(
-          groupId: widget.group.id,
-          splits: widget.group.splits,
+          groupId: _group.id,
+          splits: _group.splits,
           onExpenseAdded: _loadGroupExpenses,
         ),
       ),
@@ -400,7 +451,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 const SizedBox(width: 12),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(money(expense.amount), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                  if (expense.userSplit != null && widget.group.splits)
+                  if (expense.userSplit != null && _group.splits)
                     Text('You ${money(expense.userSplit!)}', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
                 ]),
               ]),
@@ -415,7 +466,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.group.name),
+        title: Text(_group.name),
         actions: [
           IconButton(
             icon: const Icon(Icons.person_add_alt_1_rounded),
@@ -427,12 +478,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             tooltip: 'Refresh',
             onPressed: _loadGroupExpenses,
           ),
-          if (_isMaker)
+          if (_isMaker) ...[
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit group',
+              onPressed: _editGroup,
+            ),
             IconButton(
               icon: const Icon(Icons.delete_outline_rounded),
               tooltip: 'Delete group',
               onPressed: _deleteGroup,
             ),
+          ],
           const SizedBox(width: 8),
         ],
       ),

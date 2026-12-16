@@ -10,8 +10,8 @@ import 'api_service.dart';
 /// Expenses added by a regular payment start with this, so the SMS import can tell them apart.
 const regularMark = '🔁 ';
 
-/// How often a regular payment repeats, as shown on the Add screen.
-const repeatChoices = ['Just once', 'Every day', 'Every week', 'Every month'];
+/// How often a regular payment repeats, as shown on the Add screen. Custom: every N days/weeks/months.
+const repeatChoices = ['Just once', 'Every day', 'Every week', 'Every month', 'Custom'];
 
 /// "Rent, ₹8,000, every month from 1 Dec". [done] counts the times it has been added so far.
 class RegularPayment {
@@ -19,6 +19,12 @@ class RegularPayment {
   final double amount;
   final DateTime start;
   final int done;
+
+  /// Every [interval] days / weeks / months: 2 with 'week' is every other week.
+  final int interval;
+
+  /// Stops after this many: 12 for a year of EMIs, 1 for a one-off payment on a later date. null: no end.
+  final int? times;
 
   const RegularPayment({
     required this.id,
@@ -29,36 +35,51 @@ class RegularPayment {
     required this.amount,
     required this.start,
     this.done = 0,
+    this.interval = 1,
+    this.times,
   });
 
   /// The n-th date it's due (0 = [start]). Monthly on the 31st falls on the last day of shorter months.
-  DateTime occurrence(int n) => switch (every) {
-        'day' => DateTime(start.year, start.month, start.day + n),
-        'week' => DateTime(start.year, start.month, start.day + 7 * n),
-        _ => DateTime(start.year, start.month + n, min(start.day, DateTime(start.year, start.month + n + 1, 0).day)),
-      };
+  DateTime occurrence(int n) {
+    final k = n * interval;
+    return switch (every) {
+      'day' => DateTime(start.year, start.month, start.day + k),
+      'week' => DateTime(start.year, start.month, start.day + 7 * k),
+      _ => DateTime(start.year, start.month + k, min(start.day, DateTime(start.year, start.month + k + 1, 0).day)),
+    };
+  }
 
   DateTime get next => occurrence(done);
+
+  /// Added as many times as it should be: take it off the list.
+  bool get finished => times != null && done >= times!;
 
   /// Dates that have come due by [today] and haven't been added yet, oldest first.
   List<DateTime> dueBy(DateTime today) {
     final end = DateTime(today.year, today.month, today.day);
-    return [for (var n = done; !occurrence(n).isAfter(end); n++) occurrence(n)];
+    return [for (var n = done; (times == null || n < times!) && !occurrence(n).isAfter(end); n++) occurrence(n)];
+  }
+
+  /// "once", "every month", "every 2 weeks · 3 of 12 done".
+  String get label {
+    if (times == 1) return 'once';
+    final how = 'every ${interval == 1 ? every : '$interval ${every}s'}';
+    return times == null ? how : '$how · $done of $times done';
   }
 
   RegularPayment copyWith({int? done}) => RegularPayment(
       id: id, name: name, category: category, paymentMethod: paymentMethod, every: every,
-      amount: amount, start: start, done: done ?? this.done);
+      amount: amount, start: start, done: done ?? this.done, interval: interval, times: times);
 
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'category': category, 'payment_method': paymentMethod, 'every': every,
-        'amount': amount, 'start': start.toIso8601String(), 'done': done,
+        'amount': amount, 'start': start.toIso8601String(), 'done': done, 'interval': interval, 'times': times,
       };
 
   factory RegularPayment.fromJson(Map<String, dynamic> j) => RegularPayment(
         id: j['id'], name: j['name'], category: j['category'], paymentMethod: j['payment_method'],
         every: j['every'], amount: (j['amount'] as num).toDouble(), start: DateTime.parse(j['start']),
-        done: j['done'] ?? 0,
+        done: j['done'] ?? 0, interval: j['interval'] ?? 1, times: j['times'],
       );
 }
 
@@ -107,6 +128,7 @@ Future<({int added, int skipped})> addDueRegularPayments() async {
         r = r.copyWith(done: r.done + 1);
         await RegularPayments._update(r); // after each one, so a crash midway can't add it twice
       }
+      if (r.finished) await RegularPayments.remove(r.id);
     }
   } catch (_) {/* offline or logged out: what's left is added next time */} finally {
     _running = false;

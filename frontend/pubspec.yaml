@@ -18,6 +18,8 @@ dependencies:
   provider: ^6.0.5
   shared_preferences: ^2.2.0
   flutter_markdown: ^0.6.18
+  flutter_local_notifications: ^18.0.1 # bill and money-lent reminders
+  timezone: ^0.10.0
 
 dev_dependencies:
   flutter_test:

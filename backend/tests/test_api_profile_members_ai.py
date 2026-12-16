@@ -487,3 +487,84 @@ def test_expense_tags_saved_cleaned_and_listed():
 def test_expense_tags_rejected(tags):
     a, _ = new_user("A")
     assert _expense(a, tags=tags).status_code == 422
+
+
+# ---------- PATCH /groups/{id} ----------
+
+def test_edit_group_maker_only():
+    maker, _ = new_user("Maker")
+    other, other_email = new_user("Other")
+    gid = new_group(maker)
+    assert client.post(f"/groups/{gid}/members", headers=maker, json={"email": other_email}).status_code == 200
+
+    r = client.patch(f"/groups/{gid}", headers=maker, json={"name": "  Goa 2027 ", "kind": "track"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["name"], r.json()["kind"]) == ("Goa 2027", "track")
+    r = client.patch(f"/groups/{gid}", headers=maker, json={"name": "Goa"})  # kind left out: kept
+    assert (r.json()["name"], r.json()["kind"]) == ("Goa", "track")
+    assert [g["name"] for g in client.get("/groups/", headers=other).json() if g["id"] == gid] == ["Goa"]
+
+    assert client.patch(f"/groups/{gid}", headers=other, json={"name": "Mine"}).status_code == 403
+    assert client.patch(f"/groups/{gid}", headers=maker, json={"name": "  "}).status_code == 422
+    assert client.patch(f"/groups/{gid}", headers=maker, json={"kind": "owe"}).status_code == 422
+    assert client.patch("/groups/999999", headers=maker, json={"name": "x"}).status_code == 404
+
+
+# ---------- POST /ai/chat with a photo / PDF ----------
+
+def _gemini_json(obj):
+    import json
+    return FakeResp({"candidates": [{"content": {"role": "model", "parts": [{"text": json.dumps(obj)}]}}]})
+
+
+def test_chat_reads_a_bill(captured):
+    headers, _ = new_user()
+    captured["response"] = _gemini_json({
+        "reply": "**DMart**, 12 Dec: atta, milk… total ₹1,234.50",
+        "expense": {"merchant": "  DMart\nAvenue ", "amount": "1234.5", "category": "Food",
+                    "date": "2026-12-12", "payment_method": "UPI"},
+    })
+    msgs = [{"role": "user", "text": "Read this bill"}]
+    r = client.post("/ai/chat", headers=headers,
+                    json={"messages": msgs, "attachment": {"mime_type": "image/jpeg", "data": "aGVsbG8="}})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"reply": "**DMart**, 12 Dec: atta, milk… total ₹1,234.50", "expense": {
+        "merchant": "DMart Avenue", "amount": 1234.5, "category": "Food", "date": "2026-12-12", "payment_method": "UPI"}}
+
+    body = captured["json"]
+    assert body["contents"][-1]["parts"] == [{"inlineData": {"mimeType": "image/jpeg", "data": "aGVsbG8="}},
+                                             {"text": "Read this bill"}]
+    assert body["generationConfig"]["responseMimeType"] == "application/json"
+    assert "expense" in body["generationConfig"]["responseSchema"]["properties"]
+    assert "attached a photo or PDF" in body["systemInstruction"]["parts"][0]["text"]
+
+
+@pytest.mark.parametrize("expense", [
+    None,
+    {"merchant": "Bank", "amount": 0, "category": "Bills"},           # nothing paid
+    {"merchant": "Bank", "amount": "lots", "category": "Bills"},      # not a number
+])
+def test_chat_file_without_a_payment_has_no_expense(captured, expense):
+    headers, _ = new_user()
+    captured["response"] = _gemini_json({"reply": "It's a bank statement.", "expense": expense})
+    r = client.post("/ai/chat", headers=headers, json={
+        "messages": [{"role": "user", "text": "what is this"}],
+        "attachment": {"mime_type": "application/pdf", "data": "JVBERi0="}})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"reply": "It's a bank statement."}
+
+
+def test_chat_bill_odd_fields_are_cleaned(captured):
+    headers, _ = new_user()
+    captured["response"] = _gemini_json({"reply": "ok", "expense": {
+        "merchant": "", "amount": 99, "category": "Groceries", "date": "12/12/2026", "payment_method": "Paytm"}})
+    r = client.post("/ai/chat", headers=headers, json={
+        "messages": [{"role": "user", "text": "x"}], "attachment": {"mime_type": "image/png", "data": "eA=="}})
+    assert r.json()["expense"] == {"merchant": "Bill", "amount": 99.0, "category": "Others"}
+
+
+def test_chat_attachment_validation():
+    headers, _ = new_user()
+    msgs = [{"role": "user", "text": "x"}]
+    for bad in [{"mime_type": "text/html", "data": "eA=="}, {"mime_type": "image/png", "data": ""}]:
+        assert client.post("/ai/chat", headers=headers, json={"messages": msgs, "attachment": bad}).status_code == 422

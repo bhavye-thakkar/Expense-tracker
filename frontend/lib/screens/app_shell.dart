@@ -1,6 +1,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/lends.dart';
+import '../services/notify.dart';
 import '../theme.dart';
 import '../widgets/ai_chat_widget.dart';
 import '../widgets/motion.dart';
@@ -21,6 +23,27 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
   final _visited = <int>{0}; // build a tab the first time it's opened, then keep its state
+
+  @override
+  void initState() {
+    super.initState();
+    Notify.tapped.addListener(_onNotification);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onNotification()); // the app was opened by one
+  }
+
+  @override
+  void dispose() {
+    Notify.tapped.removeListener(_onNotification);
+    super.dispose();
+  }
+
+  /// A tapped "Sent ₹500 to Rahul. Lent it?" opens the lend form, filled in. Reminders just open the app.
+  Future<void> _onNotification() async {
+    final payload = Notify.tapped.value;
+    if (payload == null || !mounted) return;
+    Notify.tapped.value = null;
+    await openLentPayload(context, payload);
+  }
 
   void _go(int i) {
     if (i == _tab) return;

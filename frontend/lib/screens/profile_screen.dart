@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/lends.dart';
 import '../services/regular_payments.dart';
 import '../services/tags.dart';
 import '../theme.dart';
@@ -370,8 +371,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                              Text('${money(r.amount)} · ${r.paymentMethod} · every ${r.every} · '
-                                  'next ${DateFormat('d MMM').format(r.next)}',
+                              Text('${money(r.amount)} · ${r.paymentMethod} · ${r.label} · '
+                                  '${r.done == 0 ? 'on' : 'next'} ${DateFormat('d MMM').format(r.next)}',
                                   style: const TextStyle(fontSize: 13)),
                             ]),
                           ),
@@ -381,6 +382,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             onPressed: () => _stopRegular(r),
                           ),
                         ]),
+                  ]),
+                ),
+              ),
+              gap,
+              ValueListenableBuilder<List<Lend>>(
+                valueListenable: Lends.list,
+                builder: (_, lends, __) => Block(
+                  color: blockForest,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const IconRing(Icons.handshake_outlined),
+                      const SizedBox(width: 12),
+                      Expanded(child: title('Money you lent')),
+                      IconButton(
+                        tooltip: 'Lent someone money',
+                        icon: const Icon(Icons.add_rounded),
+                        onPressed: () => addLend(context),
+                      ),
+                    ]),
+                    const SizedBox(height: 4),
+                    if (lends.isEmpty)
+                      const Text('Lent someone money? Add it and get a reminder to take it back, 10 days later '
+                          'or whenever you pick.', style: TextStyle(fontSize: 13))
+                    else ...[
+                      Text('${money(lends.fold(0.0, (s, l) => s + l.amount), decimals: 0)} to take back',
+                          style: const TextStyle(fontSize: 13)),
+                      for (final l in lends)
+                        Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('${l.person} · ${money(l.amount)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                              Text(
+                                  'Lent ${friendlyDate(l.date)} · '
+                                  '${l.remindOn.isAfter(DateTime.now()) ? 'reminder ${DateFormat('d MMM').format(l.remindOn)}' : 'due back'}',
+                                  style: const TextStyle(fontSize: 13)),
+                            ]),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(foregroundColor: inkOn(blockForest)),
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              Lends.remove(l.id);
+                              showUndo(context, 'Got ${money(l.amount)} back from ${l.person}',
+                                  undo: () => Lends.add(l), commit: () async {});
+                            },
+                            child: const Text('Got it back'),
+                          ),
+                        ]),
+                    ],
                   ]),
                 ),
               ),

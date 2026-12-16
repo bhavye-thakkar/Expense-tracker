@@ -12,6 +12,9 @@ class ParsedTransaction {
   final String paymentMethod;
   final String raw;
 
+  /// 'EMI' (a loan instalment) and/or 'Auto-pay' (NACH, UPI AutoPay, card standing instruction).
+  final List<String> tags;
+
   const ParsedTransaction({
     required this.smsId,
     required this.amount,
@@ -20,6 +23,7 @@ class ParsedTransaction {
     required this.date,
     required this.paymentMethod,
     required this.raw,
+    this.tags = const [],
   });
 }
 
@@ -56,12 +60,17 @@ final List<(RegExp, bool)> _creditKeys = [
   (_upiSlash, false), (_after('info'), false), (_after('from'), false), (_after('by'), false),
 ];
 
+final _emi = _re(r'\bemi\b|\bloan\b');
+final _autoPay = _re(r'\b(?:e-?)?nach\b|\bach\b|mandate|auto-?pay|auto-?debit|standing instruction|\bsi txn');
+// "UPI AutoPay mandate NETFLIX", "ACH D- BAJAJ FINANCE": the payee comes after this.
+final _payPrefix = _re(r'^(?:upi[\s-]*)?(?:auto[\s-]?pay|e?-?nach|ach)\b(?:\s*(?:dr|d|debit)\b)?(?:\s*mandate)?[\s:\-]*');
+
 final _vpa = _re(r'^([a-z0-9._-]+)@[a-z]+');
 const _vpaNoise = {'upi', 'pay', 'payment', 'payments', 'ok', 'merchant', 'mer', 'rzp', 'qr', 'ybl', 'ibl', 'axl'};
 final _stop = _re(r'\s+(?:on|ref|refno|rrn|upi|avl|avbl|available|bal|via|using|thru|through|if|not|call|from|dated?'
-    r'|txn|trxn|imps|neft|rtgs|with|is|has|was|for|by|credited|debited)\b|[(;:,\n]|\.(?:\s|$)|\s-'
+    r'|txn|trxn|imps|neft|rtgs|with|is|has|was|for|by|credited|debited|executed)\b|[(;:,\n]|\.(?:\s|$)|\s-'
     r'|\.\s*rrn\b'); // "MANGI LAL GADRI.RRN 5345..." (no space after the dot)
-final _badStart = _re(r'^(?:your|ur\b|a/c|ac\b|acct|account|card|the\b|date|xx|rs\b|inr|neft|imps|rtgs|upi\b|using|ref|you\b|self|mobile|\d)');
+final _badStart = _re(r'^(?:your|ur\b|a/c|ac\b|acct|account|card|the\b|date|xx|rs\b|inr|neft|imps|rtgs|upi\b|using|ref|you\b|self|mobile|loan\b|\d)');
 
 const _senders = {
   'HDFC': 'HDFC Bank', 'ICICI': 'ICICI Bank', 'SBI': 'SBI', 'AXIS': 'Axis Bank', 'KOTAK': 'Kotak Bank',
@@ -84,7 +93,8 @@ ParsedTransaction? parseSms(String id, String address, String body, DateTime dat
   final method = _method(lower, isDebit);
   final merchant = method == 'Cash' ? 'ATM' : (_merchant(text, isDebit) ?? _senderName(address));
   return ParsedTransaction(
-      smsId: id, amount: amount, isDebit: isDebit, merchant: merchant, date: date, paymentMethod: method, raw: body);
+      smsId: id, amount: amount, isDebit: isDebit, merchant: merchant, date: date, paymentMethod: method, raw: body,
+      tags: [if (isDebit && _emi.hasMatch(lower)) 'EMI', if (isDebit && _autoPay.hasMatch(lower)) 'Auto-pay']);
 }
 
 /// Parses all, skipping non-transactions and duplicates (same direction, amount, merchant, minute).
@@ -134,7 +144,7 @@ String _method(String lower, bool isDebit) {
   }
   if (_re(r'\bupi\b|\bvpa\b|[a-z0-9._-]+@[a-z]{2,}(?![a-z.])').hasMatch(lower)) return 'UPI';
   if (lower.contains('debit card') || (isDebit && _re(r'\bcard\b').hasMatch(lower))) return 'Debit Card';
-  if (_re(r'\b(?:neft|imps|rtgs)\b|net ?banking|internet banking').hasMatch(lower)) return 'Bank Transfer';
+  if (_re(r'\b(?:neft|imps|rtgs|e?nach|ach)\b|net ?banking|internet banking').hasMatch(lower)) return 'Bank Transfer';
   // An RRN (UPI reference number) with no IMPS/NEFT mention is a UPI payment ("...GADRI.RRN 5345...").
   if (_re(r'\brrn\b').hasMatch(lower)) return 'UPI';
   return 'Others';
@@ -152,7 +162,7 @@ String? _merchant(String text, bool isDebit) {
 }
 
 String? _clean(String candidate) {
-  var s = candidate.trim();
+  var s = candidate.trim().replaceFirst(_payPrefix, '');
   final vpa = _vpa.firstMatch(s);
   if (vpa != null) {
     // "swiggy.upi@axisbank" -> "swiggy"; phone/QR handles (digit-heavy) drop out entirely.

@@ -64,16 +64,25 @@ class _GroupListScreenState extends State<GroupListScreen> {
   Future<void> _navigateToGroupDetail(Group group) async {
     final result = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (context) => GroupDetailScreen(group: group)),
+      MaterialPageRoute(
+        builder: (context) => GroupDetailScreen(
+          group: group,
+          onEdited: (g) => setState(() {
+            final i = _groups.indexWhere((x) => x.id == g.id);
+            if (i >= 0) _groups[i] = g;
+          }),
+        ),
+      ),
     );
-    if (result != 'deleted' || !mounted) return;
-    final index = _groups.indexOf(group);
-    setState(() => _groups.remove(group));
-    showUndo(context, '"${group.name}" deleted',
+    final index = _groups.indexWhere((x) => x.id == group.id); // by id: an edit swapped in a new Group
+    if (result != 'deleted' || index < 0 || !mounted) return;
+    final gone = _groups[index];
+    setState(() => _groups.removeAt(index));
+    showUndo(context, '"${gone.name}" deleted',
         undo: () {
-          if (mounted) setState(() => _groups.insert(index.clamp(0, _groups.length), group));
+          if (mounted) setState(() => _groups.insert(index.clamp(0, _groups.length), gone));
         },
-        commit: () => _apiService.deleteGroup(group.id));
+        commit: () => _apiService.deleteGroup(gone.id));
   }
 
   static const _colors = [blockIndigo, blockForest, blockSalmon, blockPeriwinkle, blockAmber, blockLavender, blockLime];

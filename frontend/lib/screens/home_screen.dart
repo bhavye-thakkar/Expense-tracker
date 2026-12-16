@@ -26,16 +26,18 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final ApiService _apiService = ApiService();
   List<Expense> _expenses = [];
   bool _isLoading = false;
   int _newSms = 0;
   bool _smsNeedsDate = false; // SMS allowed but no start date picked: the bar asks for one
+  DateTime _lastCheck = DateTime(2000);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     ApiService.changes.addListener(_loadExpenses);
     Prefs.currency.addListener(_rebuild);
     Tags.list.addListener(_rebuild);
@@ -49,6 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ApiService.changes.removeListener(_loadExpenses);
     Prefs.currency.removeListener(_rebuild);
     Tags.list.removeListener(_rebuild);
@@ -56,6 +59,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _rebuild() => setState(() {});
+
+  /// Back from paying in GPay / PhonePe: add that payment from its SMS now (and ask "Lent it?" if it went to
+  /// a person), instead of on the next launch. At most every 30 s, since pickers and dialogs resume it too.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && DateTime.now().difference(_lastCheck).inSeconds > 30) _checkSms();
+  }
 
   Future<void> _loadProfile() async {
     if (_apiService.me != null) return;
@@ -69,6 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// the bar only shows SMS payments that couldn't be saved this time. SMS first, so a regular payment
   /// the bank already texted about is seen as "already there".
   Future<void> _checkSms() async {
+    _lastCheck = DateTime.now();
     final added = await autoImportSms();
     if (added.isNotEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(smsAddedMessage(added))));
