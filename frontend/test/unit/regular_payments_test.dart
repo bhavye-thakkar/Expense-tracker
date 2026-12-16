@@ -79,4 +79,23 @@ void main() {
     final old = Map<String, dynamic>.from(_r('week', DateTime(2026, 1, 1)).toJson())..remove('interval')..remove('times');
     expect([RegularPayment.fromJson(old).interval, RegularPayment.fromJson(old).times], [1, null]); // saved before this
   });
+
+  test('pick a weekday or a date of the month', () {
+    final wed = DateTime(2026, 12, 16, 15); // a Wednesday
+    expect(nextWeekday(wed, DateTime.wednesday), DateTime(2026, 12, 16)); // today counts
+    expect(nextWeekday(wed, DateTime.monday), DateTime(2026, 12, 21));
+    expect(nextWeekday(wed, DateTime.sunday), DateTime(2026, 12, 20));
+    expect(nextMonthDay(wed, 20), DateTime(2026, 12, 20));
+    expect(nextMonthDay(wed, 5), DateTime(2027, 1, 5)); // gone this month
+    expect(nextMonthDay(DateTime(2027, 2, 10), 31), DateTime(2027, 2, 28));
+  });
+
+  test('a monthly payment on the 31st stays on month ends, also after a short month', () {
+    final r = RegularPayment(
+        id: '1', name: 'Rent', category: 'Bills', paymentMethod: 'UPI', every: 'month', amount: 8000,
+        start: DateTime(2027, 2, 28), onDay: 31);
+    expect([for (var n = 0; n < 3; n++) r.occurrence(n)],
+        [DateTime(2027, 2, 28), DateTime(2027, 3, 31), DateTime(2027, 4, 30)]);
+    expect(RegularPayment.fromJson(r.toJson()).onDay, 31);
+  });
 }

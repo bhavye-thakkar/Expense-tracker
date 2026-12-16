@@ -14,6 +14,7 @@ import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart';
+import '../widgets/expense_sheet.dart';
 import 'app_shell.dart';
 import 'cards_screen.dart';
 import 'sms_import_screen.dart';
@@ -331,7 +332,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() => _expenses.remove(expense));
         if (expense.id != null) _deleteExpense(expense, index);
       },
-      child: Padding(
+      // a tap opens the payment (with Delete); a swipe still deletes it
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showExpenseSheet(context, expense, onDelete: () {
+          final index = _expenses.indexOf(expense);
+          setState(() => _expenses.remove(expense));
+          if (expense.id != null) _deleteExpense(expense, index);
+        }),
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(children: [
           Container(
@@ -361,6 +370,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Text('-${money(expense.amount)}',
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, letterSpacing: -.2)),
         ]),
+      ),
       ),
     );
   }

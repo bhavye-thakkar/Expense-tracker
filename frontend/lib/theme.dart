@@ -399,8 +399,8 @@ class Block extends StatelessWidget {
         ),
       ),
     );
-    // Every card floats in when its screen opens; tappable ones also give under the finger.
-    return Entrance(child: onTap == null ? block : Pressable(scale: .97, child: block));
+    // Every card floats in when its screen opens and gives under the finger (more if it opens something).
+    return Entrance(child: Pressable(scale: onTap == null ? .985 : .97, child: block));
   }
 }
 

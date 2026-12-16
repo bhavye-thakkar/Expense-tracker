@@ -26,6 +26,9 @@ class RegularPayment {
   /// Stops after this many: 12 for a year of EMIs, 1 for a one-off payment on a later date. null: no end.
   final int? times;
 
+  /// Monthly: the date it falls on (31 = the last day of shorter months). null: [start]'s date.
+  final int? onDay;
+
   const RegularPayment({
     required this.id,
     required this.name,
@@ -37,6 +40,7 @@ class RegularPayment {
     this.done = 0,
     this.interval = 1,
     this.times,
+    this.onDay,
   });
 
   /// The n-th date it's due (0 = [start]). Monthly on the 31st falls on the last day of shorter months.
@@ -45,7 +49,7 @@ class RegularPayment {
     return switch (every) {
       'day' => DateTime(start.year, start.month, start.day + k),
       'week' => DateTime(start.year, start.month, start.day + 7 * k),
-      _ => DateTime(start.year, start.month + k, min(start.day, DateTime(start.year, start.month + k + 1, 0).day)),
+      _ => DateTime(start.year, start.month + k, min(onDay ?? start.day, DateTime(start.year, start.month + k + 1, 0).day)),
     };
   }
 
@@ -69,17 +73,18 @@ class RegularPayment {
 
   RegularPayment copyWith({int? done}) => RegularPayment(
       id: id, name: name, category: category, paymentMethod: paymentMethod, every: every,
-      amount: amount, start: start, done: done ?? this.done, interval: interval, times: times);
+      amount: amount, start: start, done: done ?? this.done, interval: interval, times: times, onDay: onDay);
 
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'category': category, 'payment_method': paymentMethod, 'every': every,
         'amount': amount, 'start': start.toIso8601String(), 'done': done, 'interval': interval, 'times': times,
+        'on_day': onDay,
       };
 
   factory RegularPayment.fromJson(Map<String, dynamic> j) => RegularPayment(
         id: j['id'], name: j['name'], category: j['category'], paymentMethod: j['payment_method'],
         every: j['every'], amount: (j['amount'] as num).toDouble(), start: DateTime.parse(j['start']),
-        done: j['done'] ?? 0, interval: j['interval'] ?? 1, times: j['times'],
+        done: j['done'] ?? 0, interval: j['interval'] ?? 1, times: j['times'], onDay: j['on_day'],
       );
 }
 
@@ -93,6 +98,17 @@ class RegularPayment {
     }
   }
   return best;
+}
+
+/// The first [weekday] (1 Monday … 7 Sunday) on or after [from]'s day.
+DateTime nextWeekday(DateTime from, int weekday) =>
+    DateTime(from.year, from.month, from.day + (weekday - from.weekday + 7) % 7);
+
+/// The first date [day] of a month on or after [from]'s day; 31 is the last day of shorter months.
+DateTime nextMonthDay(DateTime from, int day) {
+  DateTime at(int y, int m) => DateTime(y, m, min(day, DateTime(y, m + 1, 0).day));
+  final today = DateTime(from.year, from.month, from.day), here = at(today.year, today.month);
+  return here.isBefore(today) ? at(today.year, today.month + 1) : here;
 }
 
 /// The user's regular payments.

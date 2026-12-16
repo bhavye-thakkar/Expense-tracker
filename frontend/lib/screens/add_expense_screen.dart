@@ -54,6 +54,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _everyController = TextEditingController(text: '2'); // Custom: every N ...
   String _everyUnit = 'week'; // ... days / weeks / months
   final _timesController = TextEditingController(); // stop after N payments; empty = no end
+  int? _onDay; // monthly: the date of the month picked (31 = last day); null: the start date's
   final _tags = <String>{}; // picked by hand
 
   // Loaded while the form is filled in, for the "already there?" check on save.
@@ -79,6 +80,16 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   (String, int) get _every => _repeat == 'Custom'
       ? (_everyUnit, int.tryParse(_everyController.text) ?? 1)
       : (const ['day', 'day', 'week', 'month'][repeatChoices.indexOf(_repeat)], 1);
+
+  /// The first 3 dates the picked repeat falls on ("Mon 21 Dec").
+  List<String> _nextDates() {
+    final (every, interval) = _every;
+    final r = RegularPayment(
+        id: '', name: '', category: '', paymentMethod: '', amount: 0, every: every, interval: interval,
+        start: DateUtils.dateOnly(_selectedDate), onDay: every == 'month' ? _onDay : null,
+        times: int.tryParse(_timesController.text.trim()));
+    return [for (var n = 0; n < 3 && (r.times == null || n < r.times!); n++) DateFormat('EEE d MMM').format(r.occurrence(n))];
+  }
 
   /// "every 2 weeks", "every month".
   String get _howOften {
@@ -113,7 +124,10 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       lastDate: DateTime(DateTime.now().year + 5), // a later day schedules it (with a reminder the day before)
     );
     if (picked != null && picked != _selectedDate) {
-      setState(() => _selectedDate = picked);
+      setState(() {
+        _selectedDate = picked;
+        _onDay = null; // a date picked by hand sets the day of the month too
+      });
     }
   }
 
@@ -175,6 +189,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
             paymentMethod: _selectedPaymentMethod!,
             every: every,
             interval: interval,
+            onDay: every == 'month' ? _onDay : null,
             times: times,
             amount: amount,
             start: day,
@@ -317,6 +332,40 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   ),
                 ]),
               ],
+              if (_repeat != repeatChoices.first && _every.$1 == 'week') ...[
+                const SizedBox(height: 16),
+                const Text('On', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Pills(
+                  items: const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                  value: _selectedDate.weekday - 1,
+                  onChanged: (i) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selectedDate = nextWeekday(DateTime.now(), i + 1));
+                  },
+                ),
+              ],
+              if (_repeat != repeatChoices.first && _every.$1 == 'month') ...[
+                const SizedBox(height: 16),
+                Row(children: [
+                  const Expanded(
+                      child: Text('On day of the month', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+                  DropdownButton<int>(
+                    value: _onDay ?? _selectedDate.day,
+                    borderRadius: BorderRadius.circular(16),
+                    menuMaxHeight: 320,
+                    items: [for (var d = 1; d <= 31; d++) DropdownMenuItem(value: d, child: Text(d == 31 ? '31 (last)' : '$d'))],
+                    onChanged: (d) {
+                      if (d == null) return;
+                      HapticFeedback.selectionClick();
+                      setState(() {
+                        _onDay = d;
+                        _selectedDate = nextMonthDay(DateTime.now(), d);
+                      });
+                    },
+                  ),
+                ]),
+              ],
               if (_repeat != repeatChoices.first) ...[
                 const SizedBox(height: 12),
                 TextFormField(
@@ -342,6 +391,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                               '${_every == ('day', 1) ? '' : ', with a reminder the day before each'}. '
                               'Stop it any time in Profile.',
                       style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                ),
+              if (_repeat != repeatChoices.first)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('Next: ${_nextDates().join('  ·  ')}',
+                      style: mono(13, color: Bento.of(context).accent, weight: FontWeight.w500)),
                 ),
               const SizedBox(height: 24),
               const Text('Tags', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),

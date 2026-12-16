@@ -16,6 +16,7 @@ import '../services/sms_service.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart' show smoothPath;
+import '../widgets/expense_sheet.dart';
 import '../widgets/motion.dart';
 import 'add_expense_screen.dart';
 import 'sms_import_screen.dart';
@@ -108,6 +109,7 @@ class _CardsScreenState extends State<CardsScreen> {
   List<Expense> _expenses = []; // oldest first
   List<Account> _accounts = [];
   bool _loaded = false;
+  int? _streamPick; // the payment-stream bar tapped, counted from the newest (0)
 
   @override
   void initState() {
@@ -175,7 +177,8 @@ class _CardsScreenState extends State<CardsScreen> {
         Padding(
           key: ValueKey(id), // keeps a tile's own state (fuel prices, range) when it moves
           padding: const EdgeInsets.only(bottom: 12),
-          child: Entrance(child: GestureDetector(onLongPress: () => _tileMenu(id), child: tile(id))),
+          child: Entrance(
+              child: Pressable(scale: .985, child: GestureDetector(onLongPress: () => _tileMenu(id), child: tile(id)))),
         ),
     ];
     if (widget.page != 'cards') {
@@ -214,8 +217,7 @@ class _CardsScreenState extends State<CardsScreen> {
                         textAlign: TextAlign.center, style: TextStyle(color: _muted)),
                   )
                 else if (!_loaded)
-                  Padding(
-                      padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(color: _accent)))
+                  Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator(color: _accent)))
                 else
                   ...tiles,
               ],
@@ -342,7 +344,11 @@ class _CardsScreenState extends State<CardsScreen> {
           balance: money(_sum(month), decimals: 0),
           items: [
             for (final e in m.value)
-              (name: e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''), amount: e.amount, date: e.date)
+              (
+                name: e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''),
+                amount: e.amount,
+                date: e.date
+              )
           ],
         ));
       }
@@ -378,12 +384,16 @@ class _CardsScreenState extends State<CardsScreen> {
         expand: false,
         initialChildSize: .7,
         maxChildSize: .92,
-        builder: (ctx, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
+        builder: (ctx, scroll) =>
+            ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(24, 0, 24, 24), children: [
           Text(f.label, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -.4, color: _fg)),
           const SizedBox(height: 2),
           Text(f.holder, style: TextStyle(fontSize: 13, color: _muted)),
           const SizedBox(height: 20),
-          Row(children: [stat('This month', total(month), month.length), stat('Last 90 days', total(f.items), f.items.length)]),
+          Row(children: [
+            stat('This month', total(month), month.length),
+            stat('Last 90 days', total(f.items), f.items.length)
+          ]),
           const SizedBox(height: 16),
           Divider(color: _line),
           if (f.items.isEmpty)
@@ -489,14 +499,32 @@ class _CardsScreenState extends State<CardsScreen> {
         Text(
           last == null
               ? 'payments in 30 days'
-              : 'payments in 30 days · last ${money(last.amount, decimals: 0)} '
-                  '${last.description.isEmpty ? last.category : last.description.replaceFirst(regularMark, '')}',
+              : _streamPick != null && _streamPick! < recent.length
+                  ? () {
+                      final e = recent[recent.length - 1 - _streamPick!];
+                      return '${friendlyDate(e.date)} · ${money(e.amount, decimals: 0)} '
+                          '${e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, '')}';
+                    }()
+                  : 'payments in 30 days · last ${money(last.amount, decimals: 0)} '
+                      '${last.description.isEmpty ? last.category : last.description.replaceFirst(regularMark, '')}',
           style: _mono(11, color: _muted, weight: FontWeight.w400),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 16),
-        SizedBox(height: 64, child: _StreamBars(amounts: [for (final e in recent) e.amount], newest: last?.id)),
+        SizedBox(
+          height: 64,
+          child: _StreamBars(
+            amounts: [for (final e in recent) e.amount],
+            newest: last?.id,
+            picked: _streamPick == null ? null : recent.length - 1 - _streamPick!,
+            onPick: (i) {
+              HapticFeedback.selectionClick();
+              final fromNewest = recent.length - 1 - i;
+              setState(() => _streamPick = _streamPick == fromNewest ? null : fromNewest);
+            },
+          ),
+        ),
         const SizedBox(height: 14),
         Divider(height: 1, color: _line),
         const SizedBox(height: 12),
@@ -534,36 +562,40 @@ class _CardsScreenState extends State<CardsScreen> {
               for (final e in recent)
                 Entrance(
                   offset: 8,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Row(children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(color: _line, borderRadius: BorderRadius.circular(12)),
-                        child: Icon(icon(e.paymentMethod), size: 18, color: _fg),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _fg)),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => showExpenseSheet(context, e),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(color: _line, borderRadius: BorderRadius.circular(12)),
+                          child: Icon(icon(e.paymentMethod), size: 18, color: _fg),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _fg)),
+                            const SizedBox(height: 2),
+                            Text('${e.category} · ${friendlyDate(e.date)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: _muted)),
+                          ]),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          Text('−${money(e.amount)}', style: _mono(13, weight: FontWeight.w500)),
                           const SizedBox(height: 2),
-                          Text('${e.category} · ${friendlyDate(e.date)}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11, color: _muted)),
+                          Text(status(e).$1, style: _mono(10, color: status(e).$2)),
                         ]),
-                      ),
-                      const SizedBox(width: 8),
-                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text('−${money(e.amount)}', style: _mono(13, weight: FontWeight.w500)),
-                        const SizedBox(height: 2),
-                        Text(status(e).$1, style: _mono(10, color: status(e).$2)),
                       ]),
-                    ]),
+                    ),
                   ),
                 ),
             ]),
@@ -699,8 +731,7 @@ class _Pills extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                  decoration:
-                      ShapeDecoration(color: o == value ? _fg : Colors.transparent, shape: StadiumBorder()),
+                  decoration: ShapeDecoration(color: o == value ? _fg : Colors.transparent, shape: StadiumBorder()),
                   child: Text(o, style: _mono(11, color: o == value ? _bg : _muted, weight: FontWeight.w500)),
                 ),
               ),
@@ -736,7 +767,10 @@ class _SpendStripState extends State<_SpendStrip> {
       LayoutBuilder(
         builder: (_, c) => GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _at(d.localPosition.dx, c.maxWidth),
+          onTapDown: (d) {
+            HapticFeedback.selectionClick();
+            _at(d.localPosition.dx, c.maxWidth);
+          },
           onHorizontalDragUpdate: (d) => _at(d.localPosition.dx, c.maxWidth),
           child: SizedBox(
             height: 64,
@@ -1132,14 +1166,20 @@ class _FuelTileState extends State<_FuelTile> {
         ),
       ),
       child: Column(children: [
-        SizedBox(
-          width: 150,
-          height: 86,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: price == null ? 0 : ((price - lo) / (hi - lo)).clamp(0.0, 1.0)),
-            duration: _dur(context, 900),
-            curve: _ease,
-            builder: (_, t, __) => CustomPaint(painter: _GaugePainter(t)),
+        GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _kind = _kinds[(_kinds.indexOf(_kind) + 1) % _kinds.length]);
+          },
+          child: SizedBox(
+            width: 150,
+            height: 86,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: price == null ? 0 : ((price - lo) / (hi - lo)).clamp(0.0, 1.0)),
+              duration: _dur(context, 900),
+              curve: _ease,
+              builder: (_, t, __) => CustomPaint(painter: _GaugePainter(t)),
+            ),
           ),
         ),
         const SizedBox(height: 8),
@@ -1256,7 +1296,10 @@ class _TrendTileState extends State<_TrendTile> {
               setState(() => _hover = (x / c.maxWidth * (cur.length - 1)).round().clamp(0, cur.length - 1));
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (e) => at(e.localPosition.dx),
+            onTapDown: (e) {
+              HapticFeedback.selectionClick();
+              at(e.localPosition.dx);
+            },
             onHorizontalDragUpdate: (e) => at(e.localPosition.dx),
             onHorizontalDragEnd: (_) => setState(() => _hover = null),
             child: SizedBox(
@@ -1389,7 +1432,10 @@ class _AllocationState extends State<_Allocation> {
             for (var i = 0; i < parts.length; i++) ...[
               if (i > 0) const SizedBox(width: gap),
               GestureDetector(
-                onTap: () => setState(() => _hover = _hover == i ? null : i),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _hover = _hover == i ? null : i);
+                },
                 child: AnimatedOpacity(
                   duration: const Duration(milliseconds: 200),
                   opacity: _hover == null || _hover == i ? 1 : .3,
@@ -1411,7 +1457,10 @@ class _AllocationState extends State<_Allocation> {
         builder: (_, c) => Wrap(runSpacing: 10, spacing: 16, children: [
           for (var i = 0; i < parts.length; i++)
             GestureDetector(
-              onTap: () => setState(() => _hover = _hover == i ? null : i),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _hover = _hover == i ? null : i);
+              },
               child: SizedBox(
                 width: (c.maxWidth - 16) / 2,
                 child: Row(children: [
@@ -1446,6 +1495,7 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
     if (mounted && TickerMode.of(context)) setState(() {});
   });
   List<Expense> _expenses = [];
+  int? _month; // the month bar tapped
 
   @override
   void initState() {
@@ -1564,28 +1614,43 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
               const SizedBox(height: 18),
               SizedBox(
                 height: 48,
-                child: _Grow(
-                  ms: 1200,
-                  builder: (t) => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    for (var i = 0; i < months.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 4),
-                      Expanded(
-                        child: FractionallySizedBox(
-                          heightFactor: math.max(
-                              .06, months[i] / topMonth * _ease.transform(((t * 1200 - 60 * i) / 600).clamp(0.0, 1.0))),
-                          child: Container(
-                            decoration: BoxDecoration(
-                                color: _ink.withOpacity(.12 + i / months.length * .5),
-                                borderRadius: BorderRadius.circular(4)),
+                child: LayoutBuilder(
+                  builder: (_, c) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) {
+                      HapticFeedback.selectionClick();
+                      final i = (d.localPosition.dx / c.maxWidth * months.length).floor().clamp(0, months.length - 1);
+                      setState(() => _month = _month == i ? null : i);
+                    },
+                    child: _Grow(
+                      ms: 1200,
+                      builder: (t) => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        for (var i = 0; i < months.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 4),
+                          Expanded(
+                            child: FractionallySizedBox(
+                              heightFactor: math.max(.06,
+                                  months[i] / topMonth * _ease.transform(((t * 1200 - 60 * i) / 600).clamp(0.0, 1.0))),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                    color: i == _month ? _ink : _ink.withOpacity(.12 + i / months.length * .5),
+                                    borderRadius: BorderRadius.circular(4)),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
-                  ]),
+                        ],
+                      ]),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 6),
-              Text('Spent, last 10 months', style: _mono(10, color: _ink.withOpacity(.6), weight: FontWeight.w400)),
+              Text(
+                  _month == null
+                      ? 'Spent, last 10 months'
+                      : '${DateFormat('MMM yyyy').format(DateTime(now.year, now.month - 9 + _month!))} · '
+                          '${money(months[_month!], decimals: 0)}',
+                  style: _mono(10, color: _ink.withOpacity(_month == null ? .6 : 1), weight: FontWeight.w400)),
               const SizedBox(height: 14),
               Pressable(
                 child: Material(
@@ -1687,36 +1752,43 @@ class _StripesPainter extends CustomPainter {
 // ---- payment stream bars ----
 
 class _StreamBars extends StatelessWidget {
-  const _StreamBars({required this.amounts, required this.newest});
+  const _StreamBars({required this.amounts, required this.newest, required this.picked, required this.onPick});
   final List<double> amounts; // oldest first
   final int? newest;
+  final int? picked; // index of the tapped bar
+  final ValueChanged<int> onPick;
 
   @override
   Widget build(BuildContext context) {
     if (amounts.isEmpty) return const SizedBox.shrink();
     final top = math.sqrt(amounts.reduce(math.max));
-    return Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      for (var i = 0; i < amounts.length; i++) ...[
-        if (i > 0) const SizedBox(width: 3),
-        Expanded(
-          child: FractionallySizedBox(
-            heightFactor: math.max(.12, math.sqrt(amounts[i]) / (top == 0 ? 1 : top)),
-            child: i == amounts.length - 1
-                // the newest one pops up (again whenever a new payment lands)
-                ? TweenAnimationBuilder<double>(
-                    key: ValueKey(newest),
-                    tween: Tween(begin: 0, end: 1),
-                    duration: _dur(context, 500),
-                    curve: const Cubic(.3, 1.5, .6, 1),
-                    builder: (_, s, child) =>
-                        Transform.scale(scaleY: s, alignment: Alignment.bottomCenter, child: child),
-                    child: _bar(_accent),
-                  )
-                : _bar(_muted.withOpacity(.15 + i / amounts.length * .45)),
-          ),
-        ),
-      ],
-    ]);
+    return LayoutBuilder(
+        builder: (_, c) => GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (d) =>
+                onPick((d.localPosition.dx / c.maxWidth * amounts.length).floor().clamp(0, amounts.length - 1)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              for (var i = 0; i < amounts.length; i++) ...[
+                if (i > 0) const SizedBox(width: 3),
+                Expanded(
+                  child: FractionallySizedBox(
+                    heightFactor: math.max(.12, math.sqrt(amounts[i]) / (top == 0 ? 1 : top)),
+                    child: i == amounts.length - 1
+                        // the newest one pops up (again whenever a new payment lands)
+                        ? TweenAnimationBuilder<double>(
+                            key: ValueKey(newest),
+                            tween: Tween(begin: 0, end: 1),
+                            duration: _dur(context, 500),
+                            curve: const Cubic(.3, 1.5, .6, 1),
+                            builder: (_, s, child) =>
+                                Transform.scale(scaleY: s, alignment: Alignment.bottomCenter, child: child),
+                            child: _bar(_accent),
+                          )
+                        : _bar(i == picked ? _accent2 : _muted.withOpacity(.15 + i / amounts.length * .45)),
+                  ),
+                ),
+              ],
+            ])));
   }
 
   Widget _bar(Color c) => DecoratedBox(decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3)));

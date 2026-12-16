@@ -3,9 +3,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../theme.dart';
+import 'motion.dart';
 import '../utils/prefs.dart';
 
 /* ------------------------------------------------------------------ */
@@ -212,13 +214,16 @@ class _Card extends StatelessWidget {
         data: base.copyWith(colorScheme: cs),
         child: DefaultTextStyle.merge(
           style: TextStyle(color: ink),
-          child: Container(
-            padding: EdgeInsets.all(sm ? 24 : 20),
+          child: Pressable(
+            scale: .985,
+            child: Container(
+              padding: EdgeInsets.all(sm ? 24 : 20),
             decoration: BoxDecoration(
                 color: fill,
                 borderRadius: BorderRadius.circular(26),
                 border: solid ? null : Border.all(color: b.line)),
-            child: Builder(builder: (context) => builder(Theme.of(context).colorScheme)),
+              child: Builder(builder: (context) => builder(Theme.of(context).colorScheme)),
+            ),
           ),
         ),
       ),
@@ -280,7 +285,10 @@ class _Scrub extends StatelessWidget {
         onExit: (_) => onClear(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => onAt(d.localPosition),
+          onTapDown: (d) {
+            HapticFeedback.selectionClick();
+            onAt(d.localPosition);
+          },
           onHorizontalDragStart: (d) => onAt(d.localPosition),
           onHorizontalDragUpdate: (d) => onAt(d.localPosition),
           child: child,
@@ -790,7 +798,10 @@ class _TreemapState extends State<_Treemap> {
                 width: _placed ? w : 0,
                 height: _placed ? h : 0,
                 child: GestureDetector(
-                  onTapDown: (e) => setState(() => _hover = hv?.$1 == r.name ? null : (r.name, Offset(r.x, r.y) + e.localPosition)),
+                  onTapDown: (e) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _hover = hv?.$1 == r.name ? null : (r.name, Offset(r.x, r.y) + e.localPosition));
+                  },
                   child: Semantics(
                     label: '${r.name}, ${bentoMoney(r.v)}, ${share(r.v)}',
                     child: ClipRRect(
