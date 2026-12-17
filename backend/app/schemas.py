@@ -1,6 +1,6 @@
 from pydantic import BaseModel, EmailStr, Field, constr, confloat, model_validator
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 
 # Common base class for expense schemas
@@ -136,6 +136,13 @@ class GroupMember(GroupMemberBase):
 
 class UserProfile(GroupMemberBase):
     code: Optional[str] = None  # 6-digit Spendscape number, shared to be added to groups
+
+
+# Monthly limit per category, e.g. {"Food": 5000}. A category left out has no budget.
+BudgetMap = Annotated[
+    dict[constr(strip_whitespace=True, min_length=1, max_length=40), confloat(gt=0, le=1e12)],
+    Field(max_length=50),
+]
 
 
 class UserUpdate(BaseModel):

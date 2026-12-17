@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/expense.dart';
 import '../utils/prefs.dart';
+import 'api_service.dart';
 import 'notify.dart';
 
 /// This month's spend per budgeted category: (category, spent, limit), in the budgets' order.
@@ -20,11 +21,11 @@ List<(String, double, double)> budgetUse(Map<String, double> budgets, Iterable<E
 /// The alert a budget is due: 100 once the limit is reached, 80 at 80% of it, else null.
 int? budgetLevel(double spent, double limit) => spent >= limit ? 100 : spent >= limit * .8 ? 80 : null;
 
-/// Monthly spending limits per category, with a phone alert at 80% and at 100%.
-// ponytail: kept on this phone (SharedPreferences) like tags, lends and regular payments; move to the backend if
-// the app is used on two devices.
+/// Monthly spending limits per category, with a phone alert at 80% and at 100%. Kept on the server (so another
+/// phone gets them) with a copy here, for offline and for the alerts.
+// ponytail: last change wins, whole map at a time; fine for one person's budgets.
 class Budgets {
-  static const _key = 'budgets', _alertsKey = 'budget_alerts';
+  static const _key = 'budgets', _alertsKey = 'budget_alerts', _unsentKey = 'budgets_unsent';
   static final map = ValueNotifier<Map<String, double>>({});
 
   static Future<void> load() async {
@@ -37,7 +38,32 @@ class Budgets {
     final v = {...map.value}..remove(category);
     if (limit != null && limit > 0) v[category] = limit;
     map.value = v;
-    await (await SharedPreferences.getInstance()).setString(_key, jsonEncode(v));
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_key, jsonEncode(v));
+    await _send(p);
+  }
+
+  /// Puts this phone's budgets on the server; offline, the next [sync] tries again.
+  static Future<void> _send(SharedPreferences p) async {
+    try {
+      await ApiService().putBudgets(map.value);
+      await p.setBool(_unsentKey, false);
+    } catch (_) {
+      await p.setBool(_unsentKey, true);
+    }
+  }
+
+  /// Sends changes this phone couldn't send yet (and budgets set before the server kept them); otherwise takes
+  /// the server's.
+  static Future<void> sync() async {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool(_unsentKey) ?? map.value.isNotEmpty) return _send(p);
+    try {
+      final server = await ApiService().getBudgets();
+      map.value = server;
+      await p.setString(_key, jsonEncode(server));
+      await p.setBool(_unsentKey, false);
+    } catch (_) {/* offline: keep this phone's */}
   }
 
   /// Alerts once per category, level and month, e.g. "Food is at 80% of its budget".

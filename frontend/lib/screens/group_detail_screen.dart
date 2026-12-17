@@ -499,6 +499,11 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             tooltip: 'Refresh',
             onPressed: _loadGroupExpenses,
           ),
+          IconButton(
+            icon: const Icon(Icons.download_rounded),
+            tooltip: 'Export as CSV',
+            onPressed: () => exportCsv(context, '/groups/${_group.id}/export', '${_group.name} expenses.csv'),
+          ),
           if (_isMaker) ...[
             IconButton(
               icon: const Icon(Icons.edit_outlined),

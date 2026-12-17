@@ -553,6 +553,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               gap,
               Block(
+                color: blockPeriwinkle,
+                onTap: () => exportCsv(context, '/expenses/export', 'Spendscape expenses.csv'),
+                child: Row(children: [
+                  const IconRing(Icons.download_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      title('Export expenses'),
+                      const SizedBox(height: 2),
+                      const Text('Every expense as a CSV file, for Excel or Sheets', style: TextStyle(fontSize: 13)),
+                    ]),
+                  ),
+                  const Icon(Icons.north_east_rounded),
+                ]),
+              ),
+              gap,
+              Block(
                 color: blockSalmon,
                 onTap: _logout,
                 child: Row(children: [

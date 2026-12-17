@@ -47,6 +47,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ApiService.changes.addListener(_loadExpenses);
     Prefs.currency.addListener(_rebuild);
     Tags.list.addListener(_rebuild);
+    Budgets.sync(); // after a login too: this screen opens right after it
     // after the first frame: _loadExpenses may navigate to login, which can't happen inside initState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadExpenses();

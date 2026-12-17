@@ -1,10 +1,12 @@
-from fastapi import FastAPI, Depends, HTTPException, Query, status
+from fastapi import FastAPI, Depends, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from typing import List
 from jose import JWTError, jwt
 from . import crud, fuel, gemini, schemas
 from .database import get_db
+from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 import logging
 import os
 import threading
@@ -54,11 +56,13 @@ async def root():
     }
 
 
-# CORS middleware configuration
+# Which web pages may call the API from a browser (the phone app isn't a browser, so this never affects it).
+# Logins are bearer tokens, not cookies, so no credentials mode. CORS_ORIGINS: comma-separated, e.g.
+# https://spendscape.example; local dev servers (flutter run -d chrome, docker compose) are always allowed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Replace with your frontend URL in production
-    allow_credentials=True,
+    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -69,10 +73,15 @@ ALGORITHM = "HS256"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 
+TOKEN_DAYS = 30
+
+
 def create_access_token(data: dict):
-    # ponytail: no "exp" claim, so a login lasts until the app logs out. A leaked token stays valid until
-    # SECRET_KEY changes (which signs everyone out); add expiry + refresh tokens if that ever matters.
-    return jwt.encode(data.copy(), SECRET_KEY, algorithm=ALGORITHM)
+    # ponytail: one token that dies TOKEN_DAYS after it's made; the app swaps it for a fresh one each time it starts
+    # (POST /token/refresh), so a phone in use stays logged in and a leaked token stops working within a month.
+    # No separate refresh token: without a server-side revocation list it would add nothing. Add both if needed.
+    exp = datetime.now(timezone.utc) + timedelta(days=TOKEN_DAYS)
+    return jwt.encode({**data, "exp": exp}, SECRET_KEY, algorithm=ALGORITHM)
 
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db=Depends(get_db)):
@@ -82,6 +91,9 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db=Depends(get_d
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
+        # ponytail: a token from before logins expired (no "exp") still works, so this change logs nobody out;
+        # each phone swaps it for an expiring one at its next start. Once every phone has opened a build from
+        # Dec 2026 or later, pass options={"require_exp": True} here to retire the old ones.
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         email: str = payload.get("sub")
         if email is None:
@@ -94,10 +106,41 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db=Depends(get_d
     return user
 
 
+# ---- rate limits ----
+_hits = defaultdict(deque)  # key -> times of recent hits
+_hits_lock = threading.Lock()
+
+
+def _rate_limit(key: str, limit: int, seconds: int, count: bool = True):
+    """429 once `key` has `limit` hits in the last `seconds`; otherwise counts this one (unless count=False)."""
+    # ponytail: in this process's memory, so each worker or instance counts on its own and a restart forgets.
+    # One instance on Render today; move the counts to Redis or Mongo if the API ever runs on several.
+    now = time.monotonic()
+    with _hits_lock:
+        if len(_hits) > 10_000:  # a spray of made-up emails can't grow this forever
+            for k in [k for k, q in _hits.items() if not q or q[-1] < now - 3600]:
+                del _hits[k]
+        q = _hits[key]
+        while q and q[0] <= now - seconds:
+            q.popleft()
+        if len(q) >= limit:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many tries. Wait a few minutes and try again.",
+                headers={"Retry-After": str(int(q[0] + seconds - now) + 1)},
+            )
+        if count:
+            q.append(now)
+
+
 @app.post("/token")
 async def login(form_data: OAuth2PasswordRequestForm = Depends(), db=Depends(get_db)):
+    # 5 wrong passwords for one email in 5 minutes locks that email for the rest of the 5 minutes
+    key = "login:" + form_data.username.strip().lower()
+    _rate_limit(key, 5, 300, count=False)
     user = crud.get_user_by_email(db, form_data.username)
     if not user or not crud.pwd_context.verify(form_data.password, user.hashed_password):
+        _rate_limit(key, 5, 300)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -105,6 +148,12 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db=Depends(get
         )
     access_token = create_access_token(data={"sub": user.email})
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+@app.post("/token/refresh")
+def refresh_token(current_user=Depends(get_current_user)):
+    """A fresh TOKEN_DAYS login for a login that still works; the app calls it at every start."""
+    return {"access_token": create_access_token(data={"sub": current_user.email}), "token_type": "bearer"}
 
 
 @app.post("/users/", response_model=schemas.User)
@@ -127,6 +176,29 @@ def update_me(
     current_user=Depends(get_current_user)
 ):
     return crud.update_user_name(db, current_user, body.full_name)
+
+
+def _csv(text: str, name: str) -> Response:
+    return Response(text, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/expenses/export")
+def export_expenses(db=Depends(get_db), current_user=Depends(get_current_user)):
+    """Every expense of yours as a CSV file, oldest first."""
+    return _csv(crud.expenses_csv(db, current_user.id), "spendscape-expenses.csv")
+
+
+@app.get("/budgets", response_model=schemas.BudgetMap)
+def read_budgets(current_user=Depends(get_current_user)):
+    """Your monthly limit per category."""
+    return crud.get_budgets(current_user)
+
+
+@app.put("/budgets", response_model=schemas.BudgetMap)
+def replace_budgets(budgets: schemas.BudgetMap, db=Depends(get_db), current_user=Depends(get_current_user)):
+    """Replaces all your budgets; a category left out has none."""
+    return crud.set_budgets(db, current_user, budgets)
 
 
 @app.get("/expenses/", response_model=List[schemas.Expense])
@@ -307,6 +379,12 @@ def add_group_member(
     return crud.add_group_member(db, group_id, current_user.id, email=body.email, code=body.code)
 
 
+@app.get("/groups/{group_id}/export")
+def export_group(group_id: int, db=Depends(get_db), current_user=Depends(get_current_user)):
+    """A group's expenses as a CSV file, with each member's share. Members only."""
+    return _csv(crud.group_expenses_csv(db, group_id, current_user.id), f"spendscape-group-{group_id}.csv")
+
+
 @app.get("/groups/{group_id}/summary", response_model=List[schemas.MemberSummary])
 def group_summary(
     group_id: int,
@@ -322,6 +400,7 @@ def ai_chat(
     db=Depends(get_db),
     current_user=Depends(get_current_user)
 ):
+    _rate_limit(f"chat:{current_user.id}", 60, 3600)  # each call costs Gemini tokens
     system = gemini.SYSTEM_PROMPT + "\n\n" + crud.spending_summary(db, current_user)
     attachment = body.attachment.model_dump() if body.attachment else None
     return gemini.chat(system, [m.model_dump() for m in body.messages], attachment)
@@ -341,6 +420,7 @@ def ai_categorize(
     body: schemas.CategorizeRequest,
     current_user=Depends(get_current_user)
 ):
+    _rate_limit(f"categorize:{current_user.id}", 120, 3600)
     return {"results": gemini.categorize([it.model_dump() for it in body.items])}
 
 

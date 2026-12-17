@@ -1,6 +1,8 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/material.dart' show BuildContext, ScaffoldMessenger, SnackBar, Text, ValueNotifier;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';  // Fixed import
 import '../models/expense.dart';
@@ -30,6 +32,22 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     _token = prefs.getString('auth_token');
     _tokenType = prefs.getString('token_type');
+    // not awaited: the server may take a minute to wake, and the saved login works meanwhile
+    if (_token != null) unawaited(_refresh());
+  }
+
+  /// Swaps the saved login (good for 30 days) for a fresh one, so opening the app keeps you logged in. A login
+  /// the server turns down (expired) is dropped and the next call sends you to log in; offline, it's kept.
+  Future<void> _refresh() async {
+    try {
+      final r = await http.post(Uri.parse('$baseUrl/token/refresh'), headers: _headers);
+      if (r.statusCode == 200) {
+        final d = json.decode(_text(r));
+        await _persistToken(d['access_token'], d['token_type']);
+      } else if (r.statusCode == 401) {
+        await _clearToken();
+      }
+    } catch (_) {/* offline */}
   }
 
   // Store token
@@ -108,10 +126,12 @@ class ApiService {
         await _persistToken(data['access_token'], data['token_type']);
         return true;
       }
+      // locked for a few minutes after 5 wrong passwords: say so, not "invalid password"
+      if (response.statusCode == 429) throw Exception(json.decode(_text(response))['detail']);
       return false;
     } catch (e) {
       print('Login error: $e');
-      return false;
+      rethrow; // offline or locked: the login screen shows why
     }
   }
 
@@ -258,6 +278,30 @@ class ApiService {
 
   // Check authentication status
   bool get isAuthenticated => _token != null;
+
+  /// Your monthly limit per category, from the server.
+  Future<Map<String, double>> getBudgets() async {
+    final r = await http.get(Uri.parse('$baseUrl/budgets'), headers: _headers);
+    if (r.statusCode != 200) throw Exception('Could not load budgets (${r.statusCode})');
+    return {for (final MapEntry(:key, :value) in (json.decode(_text(r)) as Map<String, dynamic>).entries) key: (value as num).toDouble()};
+  }
+
+  /// Replaces all your budgets on the server.
+  Future<void> putBudgets(Map<String, double> budgets) async {
+    final r = await http.put(Uri.parse('$baseUrl/budgets'), headers: _headers, body: jsonEncode(budgets));
+    if (r.statusCode != 200) throw Exception('Could not save budgets (${r.statusCode})');
+  }
+
+  static const _native = MethodChannel('spendscape/native');
+
+  /// Downloads a CSV export ('/expenses/export', '/groups/3/export') and saves it where the user picks.
+  /// False if they backed out of picking a place.
+  Future<bool> saveCsv(String path, String fileName) async {
+    final r = await http.get(Uri.parse('$baseUrl$path'), headers: _headers);
+    if (r.statusCode != 200) throw Exception('Could not export (${r.statusCode})');
+    return await _native.invokeMethod<bool>('saveFile', {'name': fileName, 'mime': 'text/csv', 'bytes': r.bodyBytes}) ??
+        false;
+  }
 
   // Create a new group
   /// [kind]: 'split' (Splitwise-style) or 'track' (just add up what everyone spends).
@@ -513,5 +557,17 @@ class ApiService {
       if (d is String) return d;
     } catch (_) {}
     return fallback;
+  }
+}
+
+/// Export button: saves a CSV where the user picks, then says how it went.
+Future<void> exportCsv(BuildContext context, String path, String fileName) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    if (await ApiService().saveCsv(path, fileName)) {
+      messenger.showSnackBar(SnackBar(content: Text('Saved $fileName')));
+    }
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('Could not export: ${'$e'.replaceFirst('Exception: ', '')}')));
   }
 }

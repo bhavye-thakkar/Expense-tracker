@@ -17,6 +17,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var pendingPermission: MethodChannel.Result? = null
     private var pendingPick: MethodChannel.Result? = null
+    private var pendingSave: Pair<MethodChannel.Result, ByteArray>? = null
     private var smsReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -70,6 +71,16 @@ class MainActivity : FlutterActivity() {
                         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf"))
                     }, PICK_REQUEST_CODE)
                 }
+                // An export (a CSV) to save where the user picks (Downloads, Drive...): {name, mime, bytes} -> true,
+                // or false if they back out. The system's "Save to" screen, so no storage permission is needed.
+                "saveFile" -> if (pendingSave != null) result.success(false) else {
+                    pendingSave = result to (call.argument<ByteArray>("bytes") ?: ByteArray(0))
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = call.argument<String>("mime") ?: "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+                    }, SAVE_REQUEST_CODE)
+                }
                 // The app wrote new values for the home-screen widgets: redraw them.
                 "updateWidgets" -> {
                     SpendscapeWidget.refreshAll(this)
@@ -122,6 +133,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("FlutterActivity has no ActivityResult API; this is the plain way")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_REQUEST_CODE) return saved(resultCode, data)
         if (requestCode != PICK_REQUEST_CODE) return
         val result = pendingPick ?: return
         pendingPick = null
@@ -153,6 +165,21 @@ class MainActivity : FlutterActivity() {
         }.start()
     }
 
+    private fun saved(resultCode: Int, data: Intent?) {
+        val (result, bytes) = pendingSave ?: return
+        pendingSave = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return result.success(false)
+        Thread {
+            try {
+                contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                runOnUiThread { result.success(true) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("WRITE_FAILED", e.message, null) }
+            }
+        }.start()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != SMS_REQUEST_CODE) return
@@ -164,6 +191,7 @@ class MainActivity : FlutterActivity() {
         private const val SMS_REQUEST_CODE = 4242
         private const val PICK_REQUEST_CODE = 4243
         private const val RECEIVE_REQUEST_CODE = 4244
+        private const val SAVE_REQUEST_CODE = 4245
         private const val MAX_FILE_BYTES = 10L * 1024 * 1024 // the server takes ~10 MB of base64-encoded file
     }
 }

@@ -2,6 +2,8 @@
 
 Collections: users, expenses, groups, group_members, group_expenses (splits embedded), counters.
 """
+import csv
+import io
 import re
 import secrets
 from collections import defaultdict
@@ -336,6 +338,61 @@ def get_group_summary(db, group_id: int, user_id: int):
             "paid": round(p, 2), "share": round(s, 2), "balance": round(p - s, 2),
         })
     return rows
+
+
+# ---------------- budgets ----------------
+# Kept on the user's document as [{category, limit}]: a list, so a category name never becomes a Mongo field name.
+
+def get_budgets(user) -> dict:
+    return {b["category"]: b["limit"] for b in user.get("budgets", [])}
+
+
+def set_budgets(db, user, budgets: dict) -> dict:
+    db.users.update_one({"id": user.id}, {"$set": {"budgets": [{"category": c, "limit": v} for c, v in budgets.items()]}})
+    return budgets
+
+
+# ---------------- CSV export ----------------
+
+def _cell(text) -> str:
+    """Text a spreadsheet won't run as a formula (a note like "=HYPERLINK(...)" from someone in a group)."""
+    text = "" if text is None else str(text)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def _csv_text(header: list, rows) -> str:
+    out = io.StringIO()
+    out.write("\ufeff")  # BOM, so Excel reads the file as UTF-8 (₹, emoji)
+    w = csv.writer(out)
+    w.writerow(header)
+    w.writerows(rows)
+    return out.getvalue()
+
+
+def expenses_csv(db, user_id: int) -> str:
+    rows = (
+        [f"{e['date']:%Y-%m-%d}", _cell(e["category"]), f"{e['amount']:.2f}", _cell(e.get("description")),
+         _cell(e.get("payment_method")), _cell(" ".join(e.get("tags", [])))]
+        for e in db.expenses.find({"user_id": user_id}, NO_ID).sort([("date", 1), ("id", 1)])
+    )
+    return _csv_text(["Date", "Category", "Amount", "Description", "Payment method", "Tags"], rows)
+
+
+def group_expenses_csv(db, group_id: int, user_id: int) -> str:
+    group = _group_for_member(db, group_id, user_id)
+    members = get_group_members(db, group.id, Doc(id=user_id))
+    name = {m.id: m.full_name for m in members}
+
+    def row(e):
+        share = defaultdict(float)
+        for s in e.get("splits", []):
+            share[s["user_id"]] += s["amount"]
+        return [f"{e['date']:%Y-%m-%d}", _cell(e["category"]), _cell(e.get("description")), f"{e['amount']:.2f}",
+                _cell(name.get(e["paid_by"], f"User {e['paid_by']}"))] + [f"{share[m.id]:.2f}" for m in members]
+
+    rows = (row(e) for e in db.group_expenses.find({"group_id": group.id}, NO_ID).sort([("date", 1), ("id", 1)]))
+    header = ["Date", "Category", "Description", "Amount", "Paid by"] + [_cell(f"{m.full_name} share") for m in members]
+    return _csv_text(header, rows)
 
 
 # ---------------- AI chat context ----------------
