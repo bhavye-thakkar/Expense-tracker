@@ -7,6 +7,7 @@ import '../models/expense.dart';
 import '../screens/add_expense_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/api_service.dart';
+import '../services/budgets.dart';
 import '../services/home_widgets.dart';
 import '../services/regular_payments.dart';
 import '../services/sms_service.dart';
@@ -121,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       expenses.sort((a, b) => b.date.compareTo(a.date));
       if (mounted) setState(() => _expenses = expenses);
       HomeWidgets.spend(expenses, DateTime.now());
+      Budgets.check(expenses, DateTime.now());
     } catch (e) {
       if (mounted) {
         if (e.toString().contains('Unauthorized')) {

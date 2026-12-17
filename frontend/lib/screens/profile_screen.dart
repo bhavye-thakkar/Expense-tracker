@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/budgets.dart';
 import '../services/lends.dart';
 import '../services/regular_payments.dart';
 import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
+import 'add_expense_screen.dart';
 import 'app_shell.dart';
 import 'login_screen.dart';
 import 'sms_import_screen.dart';
@@ -433,6 +435,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ]),
                     ],
+                  ]),
+                ),
+              ),
+              gap,
+              ValueListenableBuilder<Map<String, double>>(
+                valueListenable: Budgets.map,
+                builder: (_, budgets, __) => Block(
+                  color: blockLavender,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const IconRing(Icons.savings_outlined),
+                      const SizedBox(width: 12),
+                      title('Budgets'),
+                    ]),
+                    const SizedBox(height: 4),
+                    const Text('A monthly limit per category. You get an alert at 80% and when it runs out.',
+                        style: TextStyle(fontSize: 13)),
+                    for (final c in expenseCategories)
+                      InkWell(
+                        onTap: () => editBudget(context, c),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(children: [
+                            Expanded(child: Text(c, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                            Text(budgets[c] == null ? 'Set' : '${money(budgets[c]!, decimals: 0)} a month',
+                                style: const TextStyle(fontSize: 14)),
+                          ]),
+                        ),
+                      ),
                   ]),
                 ),
               ),

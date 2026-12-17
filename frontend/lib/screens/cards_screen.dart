@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 
 import '../models/expense.dart';
 import '../services/api_service.dart';
+import '../services/budgets.dart';
 import '../services/home_widgets.dart';
 import '../services/lends.dart';
 import '../services/regular_payments.dart';
@@ -116,6 +117,7 @@ class _CardsScreenState extends State<CardsScreen> {
     super.initState();
     ApiService.changes.addListener(_load);
     Prefs.currency.addListener(_rebuild);
+    Budgets.map.addListener(_rebuild);
     Board.layout.addListener(_onBoard);
     _load();
   }
@@ -124,6 +126,7 @@ class _CardsScreenState extends State<CardsScreen> {
   void dispose() {
     ApiService.changes.removeListener(_load);
     Prefs.currency.removeListener(_rebuild);
+    Budgets.map.removeListener(_rebuild);
     Board.layout.removeListener(_onBoard);
     super.dispose();
   }
@@ -169,6 +172,7 @@ class _CardsScreenState extends State<CardsScreen> {
           'next' => const _NextPaymentTile(),
           'usual' => _usualDay(now),
           'stream' => _stream(now),
+          'budgets' => _budgets(now),
           _ => _activity(),
         };
     final ids = Board.on(widget.page);
@@ -440,6 +444,44 @@ class _CardsScreenState extends State<CardsScreen> {
       child: parts.isEmpty
           ? Text('Nothing spent this month yet.', style: TextStyle(color: _muted))
           : _Allocation(parts: parts),
+    );
+  }
+
+  // This month per budgeted category, as bars that turn lilac at 80% of the limit. Tap one to change it.
+  Widget _budgets(DateTime now) {
+    final use = budgetUse(Budgets.map.value, _expenses, now);
+    return _Tile(
+      title: 'Budgets · ${DateFormat('MMMM').format(now)}',
+      child: use.isEmpty
+          ? Text('Set a monthly limit per category in Profile → Budgets.', style: TextStyle(color: _muted))
+          : Column(children: [
+              for (final (c, spent, limit) in use)
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => editBudget(context, c),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Expanded(child: Text(c, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+                        Text('${money(spent, decimals: 0)} / ${money(limit, decimals: 0)}', style: _mono(12)),
+                      ]),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: (spent / limit).clamp(0.0, 1.0),
+                          minHeight: 6,
+                          backgroundColor: _line,
+                          color: budgetLevel(spent, limit) == null ? _accent : _accent2,
+                          semanticsLabel: '$c budget',
+                          semanticsValue: '${(spent / limit * 100).round()}%',
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+            ]),
     );
   }
 

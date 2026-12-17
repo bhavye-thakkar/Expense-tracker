@@ -15,12 +15,14 @@ class AddGroupExpenseScreen extends StatefulWidget {
   final int groupId;
   final VoidCallback onExpenseAdded;
   final bool splits; // false in a "just track" group: nothing to split, so no split options
+  final GroupExpense? expense; // edit this one instead of adding
 
   const AddGroupExpenseScreen({
     Key? key,
     required this.groupId,
     required this.onExpenseAdded,
     this.splits = true,
+    this.expense,
   }) : super(key: key);
 
   @override
@@ -55,6 +57,18 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
   @override
   void initState() {
     super.initState();
+    final e = widget.expense;
+    if (e != null) {
+      _selectedDate = e.date;
+      _selectedCategory = _categories.contains(e.category) ? e.category : 'Other';
+      _amountController.text = e.amount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+      _descriptionController.text = e.description;
+      _splitType = e.splitType == 'custom' ? 'custom' : 'equal';
+      // the backend keeps amounts, not the percentages they came from
+      if (_splitType == 'custom' && e.amount > 0) {
+        _customSplits = {for (final s in e.splits) s.userId: s.amount / e.amount * 100};
+      }
+    }
     _loadGroupMembers();
   }
 
@@ -127,7 +141,11 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
           splits: [],
         );
 
-        await _apiService.createGroupExpense(widget.groupId, expense);
+        if (widget.expense == null) {
+          await _apiService.createGroupExpense(widget.groupId, expense);
+        } else {
+          await _apiService.updateGroupExpense(widget.groupId, widget.expense!.id, expense);
+        }
         if (mounted) {
           widget.onExpenseAdded();
           Navigator.pop(context);
@@ -135,7 +153,7 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Error adding expense: $e')),
+            SnackBar(content: Text('Error saving expense: $e')),
           );
         }
       } finally {
@@ -185,6 +203,7 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
             CustomSplitForm(
               members: _groupMembers,
               onSplitsChanged: (splits) => _customSplits = splits,
+              initial: widget.expense == null ? null : _customSplits,
             ),
         ],
       ],
@@ -195,7 +214,7 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add group expense'),
+        title: Text(widget.expense == null ? 'Add group expense' : 'Edit group expense'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

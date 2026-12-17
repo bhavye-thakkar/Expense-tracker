@@ -6,7 +6,6 @@ class Constants {
   // API Endpoints
   static const String loginEndpoint = '$baseUrl/token';
   static const String expensesEndpoint = '$baseUrl/expenses';
-  static const String statisticsEndpoint = '$baseUrl/statistics';
 
   // Categories
   static const List<String> expenseCategories = [

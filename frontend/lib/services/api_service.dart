@@ -240,6 +240,7 @@ class ApiService {
       print('Update expense response body: ${_text(response)}');
 
       if (response.statusCode == 200) {
+        changes.value++;
         return Expense.fromJson(json.decode(_text(response)));
       } else if (response.statusCode == 401) {
         await _clearToken();
@@ -251,35 +252,6 @@ class ApiService {
       }
     } catch (e) {
       print('Update expense error: $e');
-      rethrow;
-    }
-  }
-
-  // Get statistics
-  Future<Map<String, dynamic>> getStatistics() async {
-    try {
-      if (_token == null) {
-        throw Exception('Not authenticated');
-      }
-
-      final response = await http.get(
-        Uri.parse('$baseUrl/statistics/by_category'),
-        headers: _headers,
-      );
-
-      print('Get statistics response status: ${response.statusCode}');
-      print('Get statistics response body: ${_text(response)}');
-
-      if (response.statusCode == 200) {
-        return json.decode(_text(response));
-      } else if (response.statusCode == 401) {
-        await _clearToken();
-        throw Exception('Unauthorized. Please log in again.');
-      } else {
-        throw Exception('Failed to load statistics. Status: ${response.statusCode}');
-      }
-    } catch (e) {
-      print('Get statistics error: $e');
       rethrow;
     }
   }
@@ -360,42 +332,30 @@ class ApiService {
     }
   }
 
+  /// What the backend takes for a group expense (custom_splits keyed by user id as a string).
+  static String _groupExpenseBody(GroupExpense expense) => jsonEncode({
+        'date': expense.date.toIso8601String(),
+        'category': expense.category,
+        'amount': expense.amount,
+        'description': expense.description,
+        'split_type': expense.splitType,
+        'custom_splits': expense.customSplits?.map((k, v) => MapEntry(k.toString(), v)),
+      });
+
   // Create a group expense
   Future<GroupExpense> createGroupExpense(int groupId, GroupExpense expense) async {
-    try {
-      // Convert customSplits Map<int, double> to a Map<String, double>
-      Map<String, dynamic>? customSplitsJson;
-      if (expense.customSplits != null) {
-        customSplitsJson = expense.customSplits!.map(
-          (key, value) => MapEntry(key.toString(), value),
-        );
-      }
+    final response = await http.post(Uri.parse('$baseUrl/groups/$groupId/expenses'),
+        headers: _headers, body: _groupExpenseBody(expense));
+    if (response.statusCode != 200) throw Exception('Failed to create group expense: ${_text(response)}');
+    return GroupExpense.fromJson(jsonDecode(_text(response)));
+  }
 
-      final response = await http.post(
-        Uri.parse('$baseUrl/groups/$groupId/expenses'),
-        headers: _headers,
-        body: jsonEncode({
-          'date': expense.date.toIso8601String(),
-          'category': expense.category,
-          'amount': expense.amount,
-          'description': expense.description,
-          'split_type': expense.splitType,
-          'custom_splits': customSplitsJson,
-        }),
-      );
-
-      print('Create group expense response status: ${response.statusCode}');
-      print('Create group expense response body: ${_text(response)}');
-
-      if (response.statusCode == 200) {
-        return GroupExpense.fromJson(jsonDecode(_text(response)));
-      } else {
-        throw Exception('Failed to create group expense: ${_text(response)}');
-      }
-    } catch (e) {
-      print('Create group expense error: $e');
-      rethrow;
-    }
+  /// Changes a group expense and splits it again; only its payer or the group's maker may.
+  Future<GroupExpense> updateGroupExpense(int groupId, int expenseId, GroupExpense expense) async {
+    final response = await http.put(Uri.parse('$baseUrl/groups/$groupId/expenses/$expenseId'),
+        headers: _headers, body: _groupExpenseBody(expense));
+    if (response.statusCode != 200) throw Exception('Failed to save group expense: ${_text(response)}');
+    return GroupExpense.fromJson(jsonDecode(_text(response)));
   }
 
   // Delete a group expense

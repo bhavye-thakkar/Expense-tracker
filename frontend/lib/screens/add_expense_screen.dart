@@ -10,10 +10,14 @@ import '../utils/prefs.dart';
 import 'login_screen.dart';
 import 'home_screen.dart';
 
+/// The categories the Add screen offers (and Profile → Budgets).
+const expenseCategories = ['Food', 'Transportation', 'Shopping', 'Bills', 'Entertainment', 'Health', 'Education', 'Other'];
+
 class AddExpenseScreen extends StatefulWidget {
   final Function() onExpenseAdded;
 
   /// Filled in ahead, e.g. from a bill the AI read; the user checks it and saves.
+  /// A saved expense (one with an id) is edited instead.
   final Expense? draft;
 
   const AddExpenseScreen({
@@ -37,16 +41,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
 
-  final _categories = [
-    'Food',
-    'Transportation',
-    'Shopping',
-    'Bills',
-    'Entertainment',
-    'Health',
-    'Education',
-    'Other'
-  ];
+  final _categories = [...expenseCategories];
 
   // Cash and UPI are the two big buttons; these are the small ones under them.
   final _otherMethods = ['Debit Card', 'Credit Card', 'Net Banking', 'Other'];
@@ -66,13 +61,19 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     _existing; // start loading now
     final d = widget.draft;
     if (d != null) {
+      // an edit keeps a category or payment method the pills don't have (one from an SMS import)
+      if (_editing && !_categories.contains(d.category)) _categories.add(d.category);
+      if (_editing && !['Cash', 'UPI', ..._otherMethods].contains(d.paymentMethod)) _otherMethods.add(d.paymentMethod);
       _amountController.text = d.amount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
-      _descriptionController.text = d.description;
+      _descriptionController.text = d.description.replaceFirst(regularMark, '');
       _selectedCategory = _categories.contains(d.category) ? d.category : 'Other';
       if (['Cash', 'UPI', ..._otherMethods].contains(d.paymentMethod)) _selectedPaymentMethod = d.paymentMethod;
       _selectedDate = d.date;
+      _tags.addAll(d.tags);
     }
   }
+
+  bool get _editing => widget.draft?.id != null;
 
   bool get _later => DateUtils.dateOnly(_selectedDate).isAfter(DateUtils.dateOnly(DateTime.now()));
 
@@ -159,6 +160,25 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         }
 
         final amount = double.parse(_amountController.text);
+        final note = _descriptionController.text.trim();
+        final name = note.isEmpty ? _selectedCategory! : note;
+        if (_editing) {
+          final d = widget.draft!;
+          await _apiService.updateExpense(d.id!, Expense(
+            date: _selectedDate,
+            category: _selectedCategory!,
+            amount: amount,
+            description: d.description.startsWith(regularMark) ? '$regularMark$name' : note,
+            paymentMethod: _selectedPaymentMethod!,
+            tags: _tags.toList(),
+          ));
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Expense updated')));
+            Navigator.pop(context);
+          }
+          return;
+        }
+
         final repeats = _repeat != repeatChoices.first, later = _later;
         final times = repeats ? int.tryParse(_timesController.text.trim()) : 1;
         if (!later) {
@@ -166,8 +186,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           if (dup != null && !await _addAnyway(dup)) return;
         }
 
-        final note = _descriptionController.text.trim();
-        final name = note.isEmpty ? _selectedCategory! : note;
         final day = DateUtils.dateOnly(_selectedDate);
         if (!later) {
           await _apiService.createExpense(Expense(
@@ -211,7 +229,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not add expense: $e')),
+            SnackBar(content: Text('Could not ${_editing ? 'save' : 'add'} expense: $e')),
           );
         }
       } finally {
@@ -226,7 +244,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Add expense')),
+      appBar: AppBar(title: Text(_editing ? 'Edit expense' : 'Add expense')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Form(
@@ -302,6 +320,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   ),
                 ),
               ),
+              // an edit changes this one payment; repeats are set when adding
+              if (!_editing) ...[
               const SizedBox(height: 24),
               const Text('Repeats', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
               const SizedBox(height: 12),
@@ -404,6 +424,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                       Text(d, style: mono(13, color: Bento.of(context).accent, weight: FontWeight.w500)),
                   ]),
                 ),
+              ],
               const SizedBox(height: 24),
               const Text('Tags', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
               const SizedBox(height: 12),
@@ -440,7 +461,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 onPressed: _isLoading ? null : _submitExpense,
                 child: _isLoading
                     ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: cs.surface))
-                    : Text(_later ? 'Schedule payment' : 'Save expense'),
+                    : Text(_editing ? 'Save changes' : _later ? 'Schedule payment' : 'Save expense'),
               ),
             ],
           ),

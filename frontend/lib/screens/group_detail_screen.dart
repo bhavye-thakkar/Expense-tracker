@@ -388,6 +388,27 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 ),
               ),
             ),
+            if (expense.paidBy == _apiService.me?['id'] || _isMaker) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                        this.context, // the screen's: the sheet's own context is closing
+                        MaterialPageRoute(
+                            builder: (_) => AddGroupExpenseScreen(
+                                groupId: _group.id,
+                                splits: _group.splits,
+                                expense: expense,
+                                onExpenseAdded: _loadGroupExpenses)));
+                  },
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Edit'),
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
           ],
         ),

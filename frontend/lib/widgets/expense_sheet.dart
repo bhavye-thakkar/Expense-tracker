@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../models/expense.dart';
+import '../screens/add_expense_screen.dart';
 import '../services/regular_payments.dart';
 import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 
-/// One payment, opened from a list: how much, what, when, how it was paid, its tags. Delete when [onDelete] is given.
+/// One payment, opened from a list: how much, what, when, how it was paid, its tags. Edit when it's saved (has an
+/// id); Delete when [onDelete] is given.
 void showExpenseSheet(BuildContext context, Expense e, {VoidCallback? onDelete}) {
   HapticFeedback.selectionClick();
   final cs = Theme.of(context).colorScheme;
@@ -50,16 +52,34 @@ void showExpenseSheet(BuildContext context, Expense e, {VoidCallback? onDelete})
           row('Paid by', e.paymentMethod),
           if (tags.isNotEmpty) row('Tags', tags.map((t) => '#$t').join('  ')),
           if (e.description.startsWith(regularMark)) row('Added by', 'A scheduled payment'),
-          if (onDelete != null) ...[
+          if (e.id != null || onDelete != null) ...[
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                onDelete();
-              },
-              icon: const Icon(Icons.delete_outline_rounded),
-              label: const Text('Delete'),
-            ),
+            Row(children: [
+              if (e.id != null)
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, draft: e)));
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                ),
+              if (e.id != null && onDelete != null) const SizedBox(width: 12),
+              if (onDelete != null)
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onDelete();
+                    },
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete'),
+                  ),
+                ),
+            ]),
           ],
         ]),
       ),

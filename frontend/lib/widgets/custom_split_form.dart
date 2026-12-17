@@ -5,11 +5,13 @@ import '../models/group_member.dart';
 class CustomSplitForm extends StatefulWidget {
   final List<GroupMember> members;
   final Function(Map<int, double>) onSplitsChanged;
+  final Map<int, double>? initial; // percent per member id, when editing a split
 
   const CustomSplitForm({
     Key? key,
     required this.members,
     required this.onSplitsChanged,
+    this.initial,
   }) : super(key: key);
 
   @override
@@ -25,7 +27,11 @@ class _CustomSplitFormState extends State<CustomSplitForm> {
     super.initState();
     _controllers = List.generate(
       widget.members.length,
-      (index) => TextEditingController(text: '0.0'),
+      (index) {
+        // 2 decimals, so 33.33 + 33.33 + 33.34 still adds up to 100
+        final v = widget.initial?[widget.members[index].id];
+        return TextEditingController(text: v == null ? '0.0' : v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), ''));
+      },
     );
     _updateTotalPercentage();
   }

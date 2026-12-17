@@ -48,7 +48,7 @@ async def root():
         "endpoints": {
             "users": "/users/",
             "expenses": "/expenses/",
-            "statistics": "/statistics/"
+            "groups": "/groups/"
         },
         "status": "running"
     }
@@ -149,6 +149,19 @@ def create_expense(
     return crud.create_expense(db=db, expense=expense, user_id=current_user.id)
 
 
+@app.put("/expenses/{expense_id}", response_model=schemas.Expense)
+def update_expense(
+    expense_id: int,
+    expense: schemas.ExpenseCreate,
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    updated = crud.update_expense(db, expense_id=expense_id, expense=expense, user_id=current_user.id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    return updated
+
+
 @app.delete("/expenses/{expense_id}")
 def delete_expense(
     expense_id: int,
@@ -234,6 +247,17 @@ def list_group_expenses(
         skip=skip,
         limit=limit
     )
+
+
+@app.put("/groups/{group_id}/expenses/{expense_id}", response_model=schemas.GroupExpense)
+def update_group_expense(
+    group_id: int,
+    expense_id: int,
+    expense: schemas.GroupExpenseCreate,
+    current_user=Depends(get_current_user),
+    db=Depends(get_db)
+):
+    return crud.update_group_expense(db, group_id, expense_id, expense, current_user.id)
 
 
 @app.delete("/groups/{group_id}/expenses/{expense_id}")

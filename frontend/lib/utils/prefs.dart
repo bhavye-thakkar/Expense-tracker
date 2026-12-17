@@ -77,6 +77,7 @@ class Board {
     'usual': 'Today vs usual',
     'stream': 'Payment stream',
     'activity': 'Recent activity',
+    'budgets': 'Budgets',
   };
   static const pages = ['home', 'cards', 'off'];
 

@@ -1,0 +1,82 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/expense.dart';
+import '../utils/prefs.dart';
+import 'notify.dart';
+
+/// This month's spend per budgeted category: (category, spent, limit), in the budgets' order.
+List<(String, double, double)> budgetUse(Map<String, double> budgets, Iterable<Expense> expenses, DateTime now) {
+  final spent = <String, double>{};
+  for (final e in expenses) {
+    if (e.date.year == now.year && e.date.month == now.month) spent[e.category] = (spent[e.category] ?? 0) + e.amount;
+  }
+  return [for (final MapEntry(key: c, value: limit) in budgets.entries) (c, spent[c] ?? 0, limit)];
+}
+
+/// The alert a budget is due: 100 once the limit is reached, 80 at 80% of it, else null.
+int? budgetLevel(double spent, double limit) => spent >= limit ? 100 : spent >= limit * .8 ? 80 : null;
+
+/// Monthly spending limits per category, with a phone alert at 80% and at 100%.
+// ponytail: kept on this phone (SharedPreferences) like tags, lends and regular payments; move to the backend if
+// the app is used on two devices.
+class Budgets {
+  static const _key = 'budgets', _alertsKey = 'budget_alerts';
+  static final map = ValueNotifier<Map<String, double>>({});
+
+  static Future<void> load() async {
+    final saved = jsonDecode((await SharedPreferences.getInstance()).getString(_key) ?? '{}') as Map<String, dynamic>;
+    map.value = {for (final MapEntry(:key, :value) in saved.entries) key: (value as num).toDouble()};
+  }
+
+  /// Sets [category]'s monthly limit; null or 0 removes it.
+  static Future<void> set(String category, double? limit) async {
+    final v = {...map.value}..remove(category);
+    if (limit != null && limit > 0) v[category] = limit;
+    map.value = v;
+    await (await SharedPreferences.getInstance()).setString(_key, jsonEncode(v));
+  }
+
+  /// Alerts once per category, level and month, e.g. "Food is at 80% of its budget".
+  static Future<void> check(Iterable<Expense> expenses, DateTime now) async {
+    if (map.value.isEmpty) return;
+    final p = await SharedPreferences.getInstance(), month = DateFormat('yyyy-MM').format(now);
+    final sent = {...?p.getStringList(_alertsKey)?.where((k) => k.startsWith(month))}; // last month's drop off
+    for (final (c, spent, limit) in budgetUse(map.value, expenses, now)) {
+      final level = budgetLevel(spent, limit);
+      if (level == null || !sent.add('$month:$c:$level')) continue;
+      await Notify.show('budget:$c', level == 100 ? '$c budget used up' : '$c is at 80% of its budget',
+          '${money(spent)} of ${money(limit)} spent this month');
+    }
+    await p.setStringList(_alertsKey, sent.toList());
+  }
+}
+
+/// Asks for [category]'s monthly limit; empty removes it.
+Future<void> editBudget(BuildContext context, String category) async {
+  final c = TextEditingController(text: Budgets.map.value[category]?.toStringAsFixed(0) ?? '');
+  final limit = await showDialog<double>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('$category budget'),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+            prefixText: '${Prefs.currency.value} ',
+            labelText: 'Per month',
+            helperText: 'You get an alert at 80% and when it runs out. Empty: no budget.',
+            helperMaxLines: 2),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        ElevatedButton(onPressed: () => Navigator.pop(ctx, double.tryParse(c.text.trim()) ?? 0), child: const Text('Save')),
+      ],
+    ),
+  );
+  if (limit != null) await Budgets.set(category, limit);
+}

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from passlib.context import CryptContext
+from pymongo import ReturnDocument
 
 from . import schemas
 from .database import next_id
@@ -115,19 +116,29 @@ def validate_expense_data(amount: float, category: str, date: datetime):
     return date
 
 
-def create_expense(db, expense: schemas.ExpenseCreate, user_id: int):
+def _expense_fields(expense: schemas.ExpenseCreate) -> dict:
     date = validate_expense_data(expense.amount, expense.category, expense.date)
     if not expense.payment_method.strip():
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Payment method cannot be empty")
-    return _insert(db.expenses, "expenses", {
+    return {
         "date": date,
         "category": expense.category,
         "amount": expense.amount,
         "description": expense.description,
         "payment_method": expense.payment_method,
         "tags": list(dict.fromkeys(expense.tags)),  # no repeats, order kept
-        "user_id": user_id,
-    })
+    }
+
+
+def create_expense(db, expense: schemas.ExpenseCreate, user_id: int):
+    return _insert(db.expenses, "expenses", {**_expense_fields(expense), "user_id": user_id})
+
+
+def update_expense(db, expense_id: int, expense: schemas.ExpenseCreate, user_id: int):
+    """Replaces one of the user's own expenses; None if they have no expense with that id."""
+    return _doc(db.expenses.find_one_and_update(
+        {"id": expense_id, "user_id": user_id}, {"$set": _expense_fields(expense)},
+        projection=NO_ID, return_document=ReturnDocument.AFTER))
 
 
 def delete_expense(db, expense_id: int, user_id: int):
@@ -211,12 +222,9 @@ def add_group_member(db, group_id: int, current_user_id: int, email: str = None,
 
 # ---------------- group expenses (splits embedded) ----------------
 
-def create_group_expense(db, group_id: int, expense: schemas.GroupExpenseCreate, paid_by: int):
+def _group_expense_fields(db, group, expense: schemas.GroupExpenseBase, expense_id: int, paid_by: int) -> dict:
+    """Everything of a group expense but its ids, with the splits worked out from the group's kind."""
     date = validate_expense_data(expense.amount, expense.category, expense.date)
-    group = _get_group(db, group_id)
-    if not _is_member(db, group.id, paid_by):
-        raise HTTPException(status_code=403, detail="Not a member of this group")
-
     if group.get("kind") == "track":
         shares = [(paid_by, expense.amount)]  # nothing is split: the payer carries it, so nobody owes
     elif expense.split_type == "equal":
@@ -228,12 +236,7 @@ def create_group_expense(db, group_id: int, expense: schemas.GroupExpenseCreate,
         if not abs(sum(expense.custom_splits.values()) - 100) < 0.01:
             raise HTTPException(status_code=400, detail="Split percentages must sum to 100")
         shares = [(uid, pct / 100 * expense.amount) for uid, pct in expense.custom_splits.items()]
-
-    expense_id = next_id("group_expenses")
-    doc = {
-        "id": expense_id,
-        "group_id": group.id,
-        "paid_by": paid_by,
+    return {
         "date": date,
         "amount": expense.amount,
         "category": expense.category,
@@ -244,8 +247,30 @@ def create_group_expense(db, group_id: int, expense: schemas.GroupExpenseCreate,
             for uid, amt in shares
         ],
     }
+
+
+def create_group_expense(db, group_id: int, expense: schemas.GroupExpenseCreate, paid_by: int):
+    group = _get_group(db, group_id)
+    if not _is_member(db, group.id, paid_by):
+        raise HTTPException(status_code=403, detail="Not a member of this group")
+    expense_id = next_id("group_expenses")
+    doc = {"id": expense_id, "group_id": group.id, "paid_by": paid_by,
+           **_group_expense_fields(db, group, expense, expense_id, paid_by)}
     db.group_expenses.insert_one(dict(doc))
     return Doc(doc)
+
+
+def update_group_expense(db, group_id: int, expense_id: int, expense: schemas.GroupExpenseCreate, user_id: int):
+    """Changes a group expense and splits it again. Who paid stays the same. Same rights as deleting it."""
+    group = _get_group(db, group_id)
+    old = db.group_expenses.find_one({"id": expense_id, "group_id": group.id}, NO_ID)
+    if not old:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    if old["paid_by"] != user_id and group.created_by != user_id:
+        raise HTTPException(status_code=403, detail="Only expense creator or group admin can edit expenses")
+    changes = _group_expense_fields(db, group, expense, expense_id, old["paid_by"])
+    db.group_expenses.update_one({"id": expense_id}, {"$set": changes})
+    return Doc({**old, **changes})
 
 
 def get_group_expenses(db, group_id: int, user_id: int, skip: int = 0, limit: int = 100):

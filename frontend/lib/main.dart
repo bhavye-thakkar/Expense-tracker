@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
 import 'services/api_service.dart';
+import 'services/budgets.dart';
 import 'services/home_widgets.dart';
 import 'services/lends.dart';
 import 'services/notify.dart';
@@ -25,6 +26,7 @@ void main() async {
   await RegularPayments.load();
   await Tags.load();
   await Lends.load();
+  await Budgets.load();
   await ApiService().init();
   await Notify.init(); // after the lists load: it plans their reminders
   SmsService.listen();
