@@ -13,6 +13,22 @@ import 'home_screen.dart';
 /// The categories the Add screen offers (and Profile → Budgets).
 const expenseCategories = ['Food', 'Transportation', 'Shopping', 'Bills', 'Entertainment', 'Health', 'Education', 'Other'];
 
+/// The ways paid and how much, from a split's typed amounts (way -> text); blank and 0 are left out.
+List<(String, double)> splitPayments(Map<String, String> parts) => [
+      for (final MapEntry(key: way, value: t) in parts.entries)
+        if ((double.tryParse(t.trim()) ?? 0) > 0) (way, double.parse(t.trim()))
+    ];
+
+/// What's wrong with splitting [total] into [parts] (way -> typed amount), or null when they add up.
+String? splitProblem(double total, Map<String, String> parts) {
+  final typed = [for (final t in parts.values) if (t.trim().isNotEmpty) double.tryParse(t.trim())];
+  if (typed.any((n) => n == null || n < 0)) return 'Each amount must be a number';
+  if (!typed.any((n) => n! > 0)) return 'Put the amount on at least one way';
+  final left = total - typed.fold(0.0, (s, n) => s + n!);
+  if (left.abs() < .005) return null;
+  return left > 0 ? '${money(left)} still to put on a way' : '${money(-left)} more than the amount';
+}
+
 class AddExpenseScreen extends StatefulWidget {
   final Function() onExpenseAdded;
 
@@ -51,6 +67,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   final _timesController = TextEditingController(); // stop after N payments; empty = no end
   int? _onDay; // monthly: the date of the month picked (31 = last day); null: the start date's
   final _tags = <String>{}; // picked by hand
+  // Paid partly one way, partly another (₹300 cash + ₹200 UPI): saved as one expense per way, so every card's
+  // and UPI's total stays right. Not offered when editing: an edit changes one of those payments.
+  bool _split = false;
+  late final _parts = {for (final m in ['Cash', 'UPI', ..._otherMethods]) m: TextEditingController()};
+  Map<String, String> get _partTexts => {for (final MapEntry(:key, :value) in _parts.entries) key: value.text};
 
   // Loaded while the form is filled in, for the "already there?" check on save.
   late final Future<List<Expense>> _existing = _apiService.getExpenses().catchError((_) => <Expense>[]);
@@ -181,38 +202,47 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
         final repeats = _repeat != repeatChoices.first, later = _later;
         final times = repeats ? int.tryParse(_timesController.text.trim()) : 1;
+        final payments = _split ? splitPayments(_partTexts) : [(_selectedPaymentMethod!, amount)];
         if (!later) {
-          final dup = findDuplicate(await _existing, amount, _selectedDate);
-          if (dup != null && !await _addAnyway(dup)) return;
+          for (final (_, a) in payments) {
+            final dup = findDuplicate(await _existing, a, _selectedDate);
+            if (dup == null) continue;
+            if (!await _addAnyway(dup)) return;
+            break; // asked once is enough
+          }
         }
 
         final day = DateUtils.dateOnly(_selectedDate);
-        if (!later) {
-          await _apiService.createExpense(Expense(
-            date: _selectedDate,
-            category: _selectedCategory!,
-            amount: amount,
-            description: repeats ? '$regularMark$name' : note,
-            paymentMethod: _selectedPaymentMethod!,
-            tags: _tags.toList(),
-          ));
-        }
-        // A later day, or more to come: the app adds them when it opens on their day, with a reminder the day before.
-        if (later || times == null || times > 1) {
-          final (every, interval) = _every;
-          await RegularPayments.add(RegularPayment(
-            id: '${DateTime.now().millisecondsSinceEpoch}',
-            name: name,
-            category: _selectedCategory!,
-            paymentMethod: _selectedPaymentMethod!,
-            every: every,
-            interval: interval,
-            onDay: every == 'month' ? _onDay : null,
-            times: times,
-            amount: amount,
-            start: day,
-            done: later ? 0 : 1, // added today, this one counts as the first
-          ));
+        // ponytail: one request per way; if the second fails the first is saved, and a retry's "Already there?"
+        // catches it. Save them in one request if that ever bites.
+        for (final (i, (method, a)) in payments.indexed) {
+          if (!later) {
+            await _apiService.createExpense(Expense(
+              date: _selectedDate,
+              category: _selectedCategory!,
+              amount: a,
+              description: repeats ? '$regularMark$name' : note,
+              paymentMethod: method,
+              tags: _tags.toList(),
+            ));
+          }
+          // A later day, or more to come: the app adds them when it opens on their day, with a reminder the day before.
+          if (later || times == null || times > 1) {
+            final (every, interval) = _every;
+            await RegularPayments.add(RegularPayment(
+              id: '${DateTime.now().millisecondsSinceEpoch}$i',
+              name: name,
+              category: _selectedCategory!,
+              paymentMethod: method,
+              every: every,
+              interval: interval,
+              onDay: every == 'month' ? _onDay : null,
+              times: times,
+              amount: a,
+              start: day,
+              done: later ? 0 : 1, // added today, this one counts as the first
+            ));
+          }
         }
         widget.onExpenseAdded();
 
@@ -220,7 +250,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           final on = DateFormat('d MMM').format(day);
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(!repeats
-                  ? (later ? '📅 Scheduled for $on. You get a reminder the day before' : 'Expense added')
+                  ? (later
+                      ? '📅 Scheduled for $on. You get a reminder the day before'
+                      : payments.length > 1
+                          ? 'Added as ${payments.length} payments'
+                          : 'Expense added')
                   : later
                       ? '🔁 Starts $on, then adds itself $_howOften'
                       : '🔁 Saved. It adds itself $_howOften now')));
@@ -265,6 +299,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   TextFormField(
                     controller: _amountController,
                     autofocus: true,
+                    onChanged: (_) => _split ? setState(() {}) : null, // "left to put on a way" follows it
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, color: blockBlack),
                     cursorColor: blockBlack,
@@ -291,7 +326,16 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ]),
               ),
               const SizedBox(height: 24),
-              _paidWith(),
+              if (_split) _splitWays() else _paidWith(),
+              if (!_editing)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _toggleSplit,
+                    icon: Icon(_split ? Icons.close_rounded : Icons.call_split_rounded),
+                    label: Text(_split ? 'Paid one way' : 'Paid more than one way? Split it'),
+                  ),
+                ),
               const SizedBox(height: 24),
               _choices('Category', _categories, _selectedCategory, (v) => setState(() => _selectedCategory = v),
                   icon: iconFor),
@@ -520,6 +564,65 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  void _toggleSplit() {
+    HapticFeedback.selectionClick();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _split = !_split;
+      // start from the way already picked holding the whole amount; take some off it for the next way
+      if (_split && _selectedPaymentMethod != null && _parts.values.every((c) => c.text.trim().isEmpty)) {
+        _parts[_selectedPaymentMethod]?.text = _amountController.text.trim();
+      }
+    });
+  }
+
+  /// Split: how much went each way. They must add up to the amount.
+  Widget _splitWays() {
+    final cs = Theme.of(context).colorScheme;
+    return FormField<void>(
+      validator: (_) {
+        final total = double.tryParse(_amountController.text);
+        return total == null ? null : splitProblem(total, _partTexts); // the amount field says what's wrong with it
+      },
+      builder: (field) {
+        final total = double.tryParse(_amountController.text);
+        final problem = total == null ? null : splitProblem(total, _partTexts);
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('How much each way?', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+          const SizedBox(height: 4),
+          Text('Fill the ones you used. Each is saved as its own payment.',
+              style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          for (final MapEntry(key: way, value: c) in _parts.entries)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(children: [
+                Expanded(child: Text(way, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                SizedBox(
+                  width: 150,
+                  child: TextField(
+                    controller: c,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    textAlign: TextAlign.end,
+                    decoration: InputDecoration(prefixText: '${Prefs.currency.value} ', hintText: '0', isDense: true),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ]),
+            ),
+          if (total != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(problem ?? 'Adds up to ${money(total)}',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: field.hasError && problem != null ? cs.error : cs.onSurfaceVariant)),
+            ),
+        ]);
+      },
     );
   }
 
