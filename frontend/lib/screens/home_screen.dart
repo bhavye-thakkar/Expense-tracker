@@ -16,7 +16,6 @@ import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart';
 import '../widgets/expense_sheet.dart';
-import 'app_shell.dart';
 import 'cards_screen.dart';
 import 'sms_import_screen.dart';
 
@@ -137,19 +136,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _navigateToLogin() {
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (context) => LoginScreen(
-          onLoginSuccess: () => Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const AppShell()),
-            (_) => false,
-          ),
-        ),
-      ),
-      (_) => false,
-    );
-  }
+  void _navigateToLogin() => goToLogin(context);
 
   void _showAddExpenseScreen() {
     Navigator.push(context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {})));

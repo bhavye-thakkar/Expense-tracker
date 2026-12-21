@@ -1,7 +1,20 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme.dart';
+import 'app_shell.dart';
 import 'signup_screen.dart';
+
+/// Replaces every screen with Log in (after a log out, or when the login ran out); logging in or signing up
+/// replaces it with the app. Navigates from the login screen's own context: the one that called this is gone.
+void goToLogin(BuildContext context) => Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (ctx) => LoginScreen(
+          onLoginSuccess: () => Navigator.of(ctx)
+              .pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const AppShell()), (_) => false),
+        ),
+      ),
+      (_) => false,
+    );
 
 class LoginScreen extends StatefulWidget {
   final Function() onLoginSuccess;

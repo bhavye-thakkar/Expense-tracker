@@ -8,7 +8,6 @@ import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import 'login_screen.dart';
-import 'home_screen.dart';
 
 /// The categories the Add screen offers (and Profile → Budgets).
 const expenseCategories = ['Food', 'Transportation', 'Shopping', 'Bills', 'Entertainment', 'Health', 'Education', 'Other'];
@@ -184,23 +183,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
       try {
         if (!_apiService.isAuthenticated) {
-          if (mounted) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(
-                builder: (context) => LoginScreen(
-                  onLoginSuccess: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const HomeScreen(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            );
-          }
+          if (mounted) goToLogin(context);
           return;
         }
 

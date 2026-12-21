@@ -9,8 +9,8 @@ import '../services/regular_payments.dart';
 import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
+import '../widgets/expense_sheet.dart';
 import 'add_expense_screen.dart';
-import 'app_shell.dart';
 import 'login_screen.dart';
 import 'sms_import_screen.dart';
 
@@ -126,7 +126,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ]),
           const Divider(),
           for (final e in items)
-            Padding(
+            InkWell(
+              onTap: () {
+                Navigator.pop(ctx);
+                showExpenseSheet(context, e); // its Edit and Delete
+              },
+              child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(children: [
                 Icon(iconFor(e.category), size: 20, color: cs.onSurfaceVariant),
@@ -140,6 +145,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 Text(money(e.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
               ]),
+            ),
             ),
         ]),
       ),
@@ -208,17 +214,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (ok != true) return;
     await _api.logout();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (ctx) => LoginScreen(
-          onLoginSuccess: () => Navigator.of(ctx).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const AppShell()),
-            (_) => false,
-          ),
-        ),
-      ),
-      (_) => false,
-    );
+    goToLogin(context);
   }
 
   @override
@@ -394,11 +390,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const Text('Rent, milk, Netflix… add one with + and pick how often it repeats. '
                           'It adds itself after that.', style: TextStyle(fontSize: 13))
                     else ...[
-                      const Text('Tap one to change it. The cross deletes it.', style: TextStyle(fontSize: 13)),
+                      const Text('Tap one to edit or delete it.', style: TextStyle(fontSize: 13)),
                       for (final r in regular)
                         InkWell(
-                          onTap: () => Navigator.push(context,
-                              MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, regular: r))),
+                          onTap: () => showEditDelete(context,
+                              title: r.name,
+                              subtitle: '${money(r.amount)} · ${r.paymentMethod} · ${r.label}',
+                              onEdit: () => Navigator.push(context,
+                                  MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, regular: r))),
+                              onDelete: () => _stopRegular(r)),
                           child: Row(children: [
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -447,7 +447,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           style: const TextStyle(fontSize: 13)),
                       for (final l in lends)
                         InkWell(
-                          onTap: () => addLend(context, lend: l), // tap to edit
+                          onTap: () => showEditDelete(context,
+                              title: '${l.person} · ${money(l.amount)}',
+                              subtitle: '${l.note.isEmpty ? '' : '${l.note} · '}lent ${friendlyDate(l.date).toLowerCase()}',
+                              onEdit: () => addLend(context, lend: l),
+                              onDelete: () {
+                                Lends.remove(l.id);
+                                showUndo(context, 'Deleted ${l.person} · ${money(l.amount)}',
+                                    undo: () => Lends.add(l), commit: () async {});
+                              }),
                           child: Row(children: [
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -492,7 +500,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         style: TextStyle(fontSize: 13)),
                     for (final c in expenseCategories)
                       InkWell(
-                        onTap: () => editBudget(context, c),
+                        onTap: () => openBudget(context, c),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Row(children: [

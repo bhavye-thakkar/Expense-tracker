@@ -330,7 +330,7 @@ class _CardsScreenState extends State<CardsScreen> {
           holder: '${a.kind} · used ${when == 'Today' || when == 'Yesterday' ? when.toLowerCase() : when}',
           balance:
               a.balance == null ? null : '${a.kind == 'Credit card' ? 'Limit ' : ''}${money(a.balance!, decimals: 0)}',
-          items: [for (final t in a.debits) (name: t.merchant, amount: t.amount, date: t.date)],
+          items: [for (final t in a.debits) (name: t.merchant, amount: t.amount, date: t.date, expense: null)],
         ));
       }
     } else {
@@ -351,7 +351,8 @@ class _CardsScreenState extends State<CardsScreen> {
               (
                 name: e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''),
                 amount: e.amount,
-                date: e.date
+                date: e.date,
+                expense: e,
               )
           ],
         ));
@@ -406,7 +407,15 @@ class _CardsScreenState extends State<CardsScreen> {
               child: Text('No payments from it in the last 90 days.', style: TextStyle(color: _muted)),
             ),
           for (final i in f.items)
-            Padding(
+            InkWell(
+              // a saved payment opens with Edit and Delete; a bank text is only shown
+              onTap: i.expense == null
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      showExpenseSheet(context, i.expense!);
+                    },
+              child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(children: [
                 Expanded(
@@ -420,6 +429,7 @@ class _CardsScreenState extends State<CardsScreen> {
                 ),
                 Text('−${money(i.amount)}', style: _mono(14, weight: FontWeight.w500)),
               ]),
+            ),
             ),
         ]),
       ),
@@ -458,7 +468,7 @@ class _CardsScreenState extends State<CardsScreen> {
               for (final (c, spent, limit) in use)
                 InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: () => editBudget(context, c),
+                  onTap: () => openBudget(context, c),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -872,7 +882,7 @@ class _StripPainter extends CustomPainter {
 
 // ---- card stack ----
 
-typedef _Pay = ({String name, double amount, DateTime date});
+typedef _Pay = ({String name, double amount, DateTime date, Expense? expense}); // expense: null for a bank text
 
 /// One card in the stack: bank (or payment method) and kind, never a card number.
 class _Face {

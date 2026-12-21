@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'widgets/motion.dart';
 
@@ -476,6 +477,52 @@ class Pills extends StatelessWidget {
         ),
     ]);
   }
+}
+
+/// What a saved thing (a schedule, money lent, a budget…) opens with when tapped: what it is, then Edit and
+/// Delete. Both run after the sheet closes, so they can open their own screen or dialog.
+void showEditDelete(BuildContext context,
+    {required String title, String? subtitle, required VoidCallback onEdit, required VoidCallback onDelete}) {
+  HapticFeedback.selectionClick();
+  showModalBottomSheet(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.4)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(subtitle, style: TextStyle(fontSize: 14, color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+          ],
+          const SizedBox(height: 20),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  onEdit();
+                },
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  onDelete();
+                },
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: const Text('Delete'),
+              ),
+            ),
+          ]),
+        ]),
+      ),
+    ),
+  );
 }
 
 /// Shows "[message] · Undo" for 5 s. [commit] (the real delete) runs once it's gone without Undo being tapped;

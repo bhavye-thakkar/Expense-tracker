@@ -118,8 +118,11 @@ class _SignupScreenState extends State<SignupScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Account created')),
           );
-          widget.onSignupSuccess();
+          // close this screen first, then log in: logging in can replace every screen with the app (after a
+          // log out it does), and popping after that would close the app's only screen (a blank/red screen)
+          final done = widget.onSignupSuccess;
           Navigator.pop(context);
+          done();
         }
       } catch (e) {
         if (mounted) {

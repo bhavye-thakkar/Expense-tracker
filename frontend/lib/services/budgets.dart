@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/expense.dart';
+import '../theme.dart';
 import '../utils/prefs.dart';
 import 'api_service.dart';
 import 'notify.dart';
@@ -79,6 +80,23 @@ class Budgets {
     }
     await p.setStringList(_alertsKey, sent.toList());
   }
+}
+
+/// A budget row tapped: set one, or Edit / Delete the one it has.
+void openBudget(BuildContext context, String category) {
+  final limit = Budgets.map.value[category];
+  if (limit == null) {
+    editBudget(context, category);
+    return;
+  }
+  showEditDelete(context,
+      title: '$category budget',
+      subtitle: '${money(limit, decimals: 0)} a month',
+      onEdit: () => editBudget(context, category),
+      onDelete: () {
+        Budgets.set(category, null);
+        showUndo(context, '$category budget deleted', undo: () => Budgets.set(category, limit), commit: () async {});
+      });
 }
 
 /// Asks for [category]'s monthly limit; empty removes it.
