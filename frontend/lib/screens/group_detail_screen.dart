@@ -155,9 +155,54 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 Text(money(e.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
               ]),
             ),
+          // the maker can remove anyone else; anyone else can leave. The server checks they're settled up.
+          if (id != _group.createdBy && (_isMaker || id == _apiService.me?['id'])) ...[
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _removeMember(id, name);
+              },
+              icon: const Icon(Icons.person_remove_outlined),
+              label: Text(id == _apiService.me?['id'] ? 'Leave this group' : 'Remove $name from the group'),
+            ),
+          ],
         ]),
       ),
     );
+  }
+
+  Future<void> _removeMember(int id, String name) async {
+    final me = id == _apiService.me?['id'];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(me ? 'Leave "${_group.name}"?' : 'Remove $name?'),
+        content: Text(me
+            ? 'You stop seeing this group. Your expenses in it stay, for the others.'
+            : '$name stops seeing this group. Their expenses in it stay.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: Text(me ? 'Leave' : 'Remove')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _apiService.removeGroupMember(_group.id, id);
+      if (!mounted) return;
+      if (me) {
+        Navigator.pop(context, 'left');
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$name removed')));
+        _loadGroupMembers();
+        _loadSummary();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+      }
+    }
   }
 
   Widget _membersStrip() {
@@ -264,6 +309,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   /// Rename, or switch between splitting bills and just tracking. Only the group's maker sees this.
   Future<void> _editGroup() async {
     final name = TextEditingController(text: _group.name);
+    final about = TextEditingController(text: _group.description);
     var kind = _group.kind;
     final ok = await showDialog<bool>(
       context: context,
@@ -276,6 +322,15 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
               autofocus: true,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Name'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: about,
+              maxLength: 300,
+              maxLines: 2,
+              minLines: 1,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Description (optional)'),
             ),
             const SizedBox(height: 16),
             Pills(
@@ -295,7 +350,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     );
     if (ok != true || name.text.trim().isEmpty) return;
     try {
-      final g = await _apiService.updateGroup(_group.id, name: name.text.trim(), kind: kind);
+      final g = await _apiService.updateGroup(_group.id,
+          name: name.text.trim(), kind: kind, description: about.text.trim());
       if (!mounted) return;
       setState(() => _group = g);
       widget.onEdited?.call(g);
@@ -390,6 +446,20 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             ),
             if (expense.paidBy == _apiService.me?['id'] || _isMaker) ...[
               const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    final index = _expenses.indexOf(expense);
+                    setState(() => _expenses.remove(expense));
+                    _deleteExpense(expense, index);
+                  },
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('Delete'),
+                ),
+              ),
+              const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -494,32 +564,45 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             tooltip: 'Add member',
             onPressed: _addMember,
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh',
-            onPressed: _loadGroupExpenses,
-          ),
-          IconButton(
-            icon: const Icon(Icons.download_rounded),
-            tooltip: 'Export as CSV',
-            onPressed: () => exportCsv(context, '/groups/${_group.id}/export', '${_group.name} expenses.csv'),
-          ),
-          if (_isMaker) ...[
+          if (_isMaker)
             IconButton(
               icon: const Icon(Icons.edit_outlined),
               tooltip: 'Edit group',
               onPressed: _editGroup,
             ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline_rounded),
-              tooltip: 'Delete group',
-              onPressed: _deleteGroup,
-            ),
-          ],
-          const SizedBox(width: 8),
+          // the rest in a menu, so a phone-width bar still has room for the group's name
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'More',
+            onSelected: (run) => run(),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: _loadGroupExpenses,
+                child: const ListTile(leading: Icon(Icons.refresh_rounded), title: Text('Refresh')),
+              ),
+              PopupMenuItem(
+                value: () => exportCsv(context, '/groups/${_group.id}/export', '${_group.name} expenses.csv'),
+                child: const ListTile(leading: Icon(Icons.download_rounded), title: Text('Export as CSV')),
+              ),
+              if (_isMaker)
+                PopupMenuItem(
+                  value: _deleteGroup,
+                  child: const ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('Delete group')),
+                ),
+            ],
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: Column(children: [
+        if (_group.description.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(_group.description,
+                  style: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ),
+          ),
         _totalCard(),
         _membersStrip(),
         Expanded(

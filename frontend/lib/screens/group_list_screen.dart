@@ -75,6 +75,12 @@ class _GroupListScreenState extends State<GroupListScreen> {
       ),
     );
     final index = _groups.indexWhere((x) => x.id == group.id); // by id: an edit swapped in a new Group
+    if (result == 'left' && index >= 0 && mounted) {
+      final gone = _groups[index];
+      setState(() => _groups.removeAt(index));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('You left "${gone.name}"')));
+      return;
+    }
     if (result != 'deleted' || index < 0 || !mounted) return;
     final gone = _groups[index];
     setState(() => _groups.removeAt(index));

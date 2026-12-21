@@ -252,7 +252,7 @@ def create_group(
     current_user=Depends(get_current_user),
     db=Depends(get_db)
 ):
-    return crud.create_group(db, group.name, current_user.id, group.kind)
+    return crud.create_group(db, group.name, current_user.id, group.kind, group.description)
 
 
 @app.patch("/groups/{group_id}", response_model=schemas.Group)
@@ -262,7 +262,7 @@ def update_group(
     db=Depends(get_db),
     current_user=Depends(get_current_user)
 ):
-    return crud.update_group(db, group_id, current_user.id, body.name, body.kind)
+    return crud.update_group(db, group_id, current_user.id, body.name, body.kind, body.description)
 
 
 @app.delete("/groups/{group_id}")
@@ -383,6 +383,17 @@ def add_group_member(
 def export_group(group_id: int, db=Depends(get_db), current_user=Depends(get_current_user)):
     """A group's expenses as a CSV file, with each member's share. Members only."""
     return _csv(crud.group_expenses_csv(db, group_id, current_user.id), f"spendscape-group-{group_id}.csv")
+
+
+@app.delete("/groups/{group_id}/members/{member_id}")
+def remove_group_member(
+    group_id: int,
+    member_id: int,
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    """The group's maker removes someone, or you leave (your own id). Only when they're settled up."""
+    return crud.remove_group_member(db, group_id, member_id, current_user.id)
 
 
 @app.get("/groups/{group_id}/summary", response_model=List[schemas.MemberSummary])

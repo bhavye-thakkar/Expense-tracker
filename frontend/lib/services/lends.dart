@@ -9,24 +9,34 @@ import '../utils/prefs.dart';
 /// Money lent to someone, to take back: "Rahul, ₹500, lent 3 Dec, remind after 10 days".
 class Lend {
   final String id, person;
+  final String note; // "movie tickets"; '' when none
   final double amount;
   final DateTime date;
   final int remindAfter; // days after [date]
 
-  const Lend({required this.id, required this.person, required this.amount, required this.date, this.remindAfter = 10});
+  const Lend(
+      {required this.id,
+      required this.person,
+      required this.amount,
+      required this.date,
+      this.remindAfter = 10,
+      this.note = ''});
 
   /// 10 am, [remindAfter] days after it was lent.
   DateTime get remindOn => DateTime(date.year, date.month, date.day + remindAfter, 10);
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'person': person, 'amount': amount, 'date': date.toIso8601String(), 'remind_after': remindAfter};
+  Map<String, dynamic> toJson() => {
+        'id': id, 'person': person, 'amount': amount, 'date': date.toIso8601String(), 'remind_after': remindAfter,
+        'note': note,
+      };
 
   factory Lend.fromJson(Map<String, dynamic> j) => Lend(
       id: j['id'],
       person: j['person'],
       amount: (j['amount'] as num).toDouble(),
       date: DateTime.parse(j['date']),
-      remindAfter: j['remind_after'] ?? 10);
+      remindAfter: j['remind_after'] ?? 10,
+      note: j['note'] ?? '');
 }
 
 /// Money the user lent and hasn't got back yet.
@@ -46,6 +56,10 @@ class Lends {
   }
 
   static Future<void> add(Lend l) => _save([...list.value, l]);
+
+  /// Saves an edited [l] in its place (by id), or adds it if it's new.
+  static Future<void> put(Lend l) =>
+      list.value.any((x) => x.id == l.id) ? _save([for (final x in list.value) x.id == l.id ? l : x]) : add(l);
   static Future<void> remove(String id) => _save([
         for (final l in list.value)
           if (l.id != id) l
@@ -71,16 +85,21 @@ Future<bool> openLentPayload(BuildContext context, String payload) async {
   return true;
 }
 
-/// "Money you lent" form, filled in ahead when it came from an SMS. Saves it and returns it, or null if cancelled.
-Future<Lend?> addLend(BuildContext context, {String person = '', double? amount, DateTime? date}) async {
+/// "Money you lent" form, filled in ahead when it came from an SMS, or editing [lend]. Saves it and returns it,
+/// or null if cancelled.
+Future<Lend?> addLend(BuildContext context, {String person = '', double? amount, DateTime? date, Lend? lend}) async {
+  person = lend?.person ?? person;
+  amount = lend?.amount ?? amount;
+  date = lend?.date ?? date;
   final who = TextEditingController(text: person);
   final much = TextEditingController(text: amount?.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '') ?? '');
-  final days = TextEditingController(text: '10');
+  final days = TextEditingController(text: '${lend?.remindAfter ?? 10}');
+  final note = TextEditingController(text: lend?.note ?? '');
   final form = GlobalKey<FormState>();
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Money you lent'),
+      title: Text(lend == null ? 'Money you lent' : 'Edit money lent'),
       content: Form(
         key: form,
         child: SingleChildScrollView(
@@ -101,6 +120,13 @@ Future<Lend?> addLend(BuildContext context, {String person = '', double? amount,
             ),
             const SizedBox(height: 12),
             TextFormField(
+              controller: note,
+              maxLength: 100,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'What for? (optional)', hintText: 'Movie tickets'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
               controller: days,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Remind me to take it back after', suffixText: 'days'),
@@ -115,19 +141,20 @@ Future<Lend?> addLend(BuildContext context, {String person = '', double? amount,
           onPressed: () {
             if (form.currentState!.validate()) Navigator.pop(ctx, true);
           },
-          child: const Text('Remind me'),
+          child: Text(lend == null ? 'Remind me' : 'Save'),
         ),
       ],
     ),
   );
   if (ok != true) return null;
   final l = Lend(
-    id: '${DateTime.now().millisecondsSinceEpoch}',
+    id: lend?.id ?? '${DateTime.now().millisecondsSinceEpoch}',
     person: who.text.trim(),
     amount: double.parse(much.text.trim()),
     date: date ?? DateTime.now(),
     remindAfter: int.parse(days.text.trim()),
+    note: note.text.trim(),
   );
-  await Lends.add(l);
+  await Lends.put(l);
   return l;
 }

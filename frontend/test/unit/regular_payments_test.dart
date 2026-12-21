@@ -98,4 +98,42 @@ void main() {
         [DateTime(2027, 2, 28), DateTime(2027, 3, 31), DateTime(2027, 4, 30)]);
     expect(RegularPayment.fromJson(r.toJson()).onDay, 31);
   });
+
+  test('an edit counts again from the picked date and keeps its place', () {
+    // Rent, monthly from 1 Oct, 12 payments, 3 added: next is 1 Jan
+    final old = _r('month', DateTime(2026, 10, 1), done: 3, times: 12);
+    final r = rescheduled(old,
+        name: 'Rent (new flat)', category: 'Bills', paymentMethod: 'Net Banking', amount: 9500,
+        from: DateTime(2027, 1, 5), every: 'month', interval: 1, onDay: 5, timesLeft: 9);
+    expect((r.id, r.name, r.amount, r.paymentMethod), ('1', 'Rent (new flat)', 9500.0, 'Net Banking'));
+    expect(r.next, DateTime(2027, 1, 5));
+    expect(r.occurrence(1), DateTime(2027, 2, 5));
+    expect(r.label, 'every month · 0 of 9 done');
+    expect(r.dueBy(DateTime(2026, 12, 21)), isEmpty); // nothing old comes due again
+
+    // made weekly with no end; a date in the past catches up from there
+    final weekly = rescheduled(old,
+        name: 'Rent', category: 'Bills', paymentMethod: 'UPI', amount: 2000,
+        from: DateTime(2026, 12, 7), every: 'week', interval: 1, timesLeft: null);
+    expect(weekly.dueBy(DateTime(2026, 12, 21)), [DateTime(2026, 12, 7), DateTime(2026, 12, 14), DateTime(2026, 12, 21)]);
+    expect(weekly.finished, isFalse);
+  });
+
+  test('stopping finds the payments it added: by id, or by its mark for older ones', () {
+    Expense e(int id, String note, {String category = 'Bills'}) =>
+        Expense(id: id, category: category, amount: 8000, description: note, paymentMethod: 'UPI');
+    final list = [e(1, '🔁 Rent'), e(2, '🔁 Rent'), e(3, 'Rent by hand'), e(4, '🔁 Rent', category: 'Shopping'), e(5, '🔁 Gym')];
+
+    final tracked = RegularPayment.fromJson({..._r('month', DateTime(2026, 10, 1)).copyWith(added: [2, 99]).toJson()});
+    expect(tracked.added, [2, 99]); // kept through save and load
+    expect(addedBy(tracked, list).map((x) => x.id), [2]); // 99 was deleted by hand already
+
+    final older = _r('month', DateTime(2026, 10, 1)); // from before ids were kept
+    expect(addedBy(older, list).map((x) => x.id), [1, 2]); // its mark and category, not the hand-added one
+
+    final edited = rescheduled(tracked,
+        name: 'Rent', category: 'Bills', paymentMethod: 'UPI', amount: 8000,
+        from: DateTime(2027, 1, 1), every: 'month', interval: 1, timesLeft: null);
+    expect(edited.added, [2, 99]); // an edit keeps what it added
+  });
 }

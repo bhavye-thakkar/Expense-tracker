@@ -170,9 +170,9 @@ def _add_member(db, group_id: int, user_id: int) -> Doc:
                    {"user_id": user_id, "group_id": group_id, "joined_at": datetime.utcnow()})
 
 
-def create_group(db, name: str, user_id: int, kind: str = "split"):
-    group = _insert(db.groups, "groups",
-                    {"name": name, "kind": kind, "created_by": user_id, "created_at": datetime.utcnow()})
+def create_group(db, name: str, user_id: int, kind: str = "split", description: str = None):
+    group = _insert(db.groups, "groups", {"name": name, "kind": kind, "description": description or None,
+                                          "created_by": user_id, "created_at": datetime.utcnow()})
     _add_member(db, group.id, user_id)
     return group
 
@@ -299,13 +299,15 @@ def delete_group_expense(db, group_id: int, expense_id: int, user_id: int):
     return {"message": "Expense deleted successfully"}
 
 
-def update_group(db, group_id: int, user_id: int, name: str = None, kind: str = None):
-    """Renames a group and/or changes its kind. Only the person who made it can. Expenses already in it keep
-    their splits; the new kind applies to the ones added after."""
+def update_group(db, group_id: int, user_id: int, name: str = None, kind: str = None, description: str = None):
+    """Renames a group, changes its kind and/or its description ("" clears it). Only the person who made it can.
+    Expenses already in it keep their splits; the new kind applies to the ones added after."""
     group = _get_group(db, group_id)
     if group.created_by != user_id:
         raise HTTPException(status_code=403, detail="Only the person who made the group can edit it")
     changes = {k: v for k, v in {"name": name, "kind": kind}.items() if v is not None}
+    if description is not None:
+        changes["description"] = description or None
     if changes:
         db.groups.update_one({"id": group.id}, {"$set": changes})
     return Doc({**group, **changes})
@@ -320,6 +322,25 @@ def delete_group(db, group_id: int, user_id: int):
     db.group_members.delete_many({"group_id": group.id})
     db.groups.delete_one({"id": group.id})
     return {"message": "Group deleted"}
+
+
+def remove_group_member(db, group_id: int, member_id: int, user_id: int):
+    """Takes someone out of a group: its maker can remove anyone else, and anyone can leave. Only once they're
+    settled up, so everyone else's balances still add up. Their expenses stay in the group."""
+    group = _group_for_member(db, group_id, user_id)
+    if member_id != user_id and group.created_by != user_id:
+        raise HTTPException(status_code=403, detail="Only the person who made the group can remove others")
+    if member_id == group.created_by:
+        raise HTTPException(status_code=400, detail="The person who made the group can't leave it; delete it instead")
+    row = next((r for r in get_group_summary(db, group.id, user_id) if r["id"] == member_id), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not a member of this group")
+    if abs(row["balance"]) >= 0.01:
+        who = "You" if member_id == user_id else row["full_name"]
+        verb = ("get" if who == "You" else "gets") if row["balance"] > 0 else ("owe" if who == "You" else "owes")
+        raise HTTPException(status_code=400, detail=f"Settle up first: {who} {verb} {abs(row['balance']):.2f}")
+    db.group_members.delete_one({"group_id": group.id, "user_id": member_id})
+    return {"message": "Left the group" if member_id == user_id else "Removed from the group"}
 
 
 def get_group_summary(db, group_id: int, user_id: int):

@@ -100,6 +100,7 @@ class GroupBase(BaseModel):
     # "split": Splitwise-style, expenses are split and members owe each other.
     # "track": everyone's spending is just added up; whoever paid carries it, nobody owes.
     kind: Literal["split", "track"] = "split"  # groups from before this are "split"
+    description: Optional[constr(strip_whitespace=True, max_length=300)] = None  # "Flat 4B, rent and bills"
 
 
 class GroupCreate(GroupBase):
@@ -110,6 +111,7 @@ class GroupUpdate(BaseModel):
     """Rename a group or switch it between splitting and just tracking. Leave a field out to keep it."""
     name: Optional[constr(strip_whitespace=True, min_length=1)] = None
     kind: Optional[Literal["split", "track"]] = None
+    description: Optional[constr(strip_whitespace=True, max_length=300)] = None  # "" clears it
 
 
 class Group(GroupBase):

@@ -15,6 +15,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
   final _formKey = GlobalKey<FormState>();
   final _apiService = ApiService();
   final _nameController = TextEditingController();
+  final _descriptionController = TextEditingController();
   String? _kind; // 'split' | 'track', asked every time
   bool _isLoading = false;
 
@@ -27,7 +28,8 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
     try {
-      await _apiService.createGroup(_nameController.text.trim(), kind: _kind!);
+      await _apiService.createGroup(_nameController.text.trim(),
+          kind: _kind!, description: _descriptionController.text.trim());
       widget.onGroupCreated();
       if (mounted) Navigator.pop(context);
     } catch (e) {
@@ -40,6 +42,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _descriptionController.dispose();
     super.dispose();
   }
 
@@ -57,6 +60,15 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Group name', hintText: 'Goa trip, Flat 302…'),
             validator: (v) => v == null || v.trim().isEmpty ? 'Give the group a name' : null,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _descriptionController,
+            maxLength: 300,
+            maxLines: 2,
+            minLines: 1,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Description (optional)', hintText: 'Rent, bills and groceries'),
           ),
           const SizedBox(height: 24),
           FormField<String>(

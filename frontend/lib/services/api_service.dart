@@ -305,11 +305,11 @@ class ApiService {
 
   // Create a new group
   /// [kind]: 'split' (Splitwise-style) or 'track' (just add up what everyone spends).
-  Future<Group> createGroup(String name, {String kind = 'split'}) async {
+  Future<Group> createGroup(String name, {String kind = 'split', String description = ''}) async {
     final response = await http.post(
       Uri.parse('$baseUrl/groups/'),
       headers: _headers,
-      body: jsonEncode({'name': name, 'kind': kind}),
+      body: jsonEncode({'name': name, 'kind': kind, 'description': description}),
     );
 
     if (response.statusCode == 200) {
@@ -465,11 +465,18 @@ class ApiService {
   }
 
   /// Renames a group and/or switches it between 'split' and 'track'. Only its maker can.
-  Future<Group> updateGroup(int groupId, {required String name, required String kind}) async {
+  Future<Group> updateGroup(int groupId,
+      {required String name, required String kind, required String description}) async {
     final r = await http.patch(Uri.parse('$baseUrl/groups/$groupId'),
-        headers: _headers, body: jsonEncode({'name': name, 'kind': kind}));
+        headers: _headers, body: jsonEncode({'name': name, 'kind': kind, 'description': description}));
     if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not save the group'));
     return Group.fromJson(jsonDecode(_text(r)));
+  }
+
+  /// The group's maker removes [userId], or you leave (your own id). The server refuses until they're settled up.
+  Future<void> removeGroupMember(int groupId, int userId) async {
+    final r = await http.delete(Uri.parse('$baseUrl/groups/$groupId/members/$userId'), headers: _headers);
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not remove them'));
   }
 
   /// Adds someone by their 6-digit Spendscape number, or by email.

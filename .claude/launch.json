@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api-local",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-c", "import os; os.environ['MONGODB_URI'] = 'mongomock://'; import uvicorn; uvicorn.run('app.main:app', host='127.0.0.1', port=8000, app_dir='backend')"],
+      "port": 8000
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8080", "--bind", "127.0.0.1", "--directory", "frontend/build/web"],
+      "port": 8080
+    }
+  ]
+}

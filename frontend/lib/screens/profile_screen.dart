@@ -146,19 +146,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Deletes a regular payment: just the schedule, or the payments it already added too.
   Future<void> _stopRegular(RegularPayment r) async {
-    final ok = await showDialog<bool>(
+    final mine = addedBy(r, _expenses), n = mine.length;
+    final total = money(mine.fold(0.0, (s, e) => s + e.amount));
+    final all = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Stop "${r.name}"?'),
-        content: const Text('It won\'t be added any more. The ones already added stay.'),
+        title: Text('Delete "${r.name}"?'),
+        content: Text(n == 0
+            ? 'It won\'t add itself any more.'
+            : 'It won\'t add itself any more. It already added $n ${n == 1 ? 'payment' : 'payments'} ($total). '
+                'Delete ${n == 1 ? 'that' : 'those'} too, or keep ${n == 1 ? 'it' : 'them'}?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Stop')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          if (n > 0)
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(n == 1 ? 'And its payment' : 'And its $n payments'),
+            ),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, false), child: Text(n == 0 ? 'Delete' : 'Only the schedule')),
         ],
       ),
     );
-    if (ok == true) await RegularPayments.remove(r.id);
+    if (all == null) return;
+    await RegularPayments.remove(r.id);
+    if (!all) return;
+    var failed = 0;
+    for (final e in mine) {
+      try {
+        await _api.deleteExpense(e.id!);
+      } catch (_) {
+        failed++; // offline, or already deleted by hand
+      }
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(failed == 0
+              ? 'Deleted ${r.name} and ${n == 1 ? 'its payment' : 'its $n payments'}'
+              : 'Deleted ${r.name}; $failed of its payments could not be deleted')));
+    }
   }
 
   /// "482915" -> "482 915", easier to read out.
@@ -364,9 +393,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     if (regular.isEmpty)
                       const Text('Rent, milk, Netflix… add one with + and pick how often it repeats. '
                           'It adds itself after that.', style: TextStyle(fontSize: 13))
-                    else
+                    else ...[
+                      const Text('Tap one to change it. The cross deletes it.', style: TextStyle(fontSize: 13)),
                       for (final r in regular)
-                        Row(children: [
+                        InkWell(
+                          onTap: () => Navigator.push(context,
+                              MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, regular: r))),
+                          child: Row(children: [
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(r.name,
@@ -379,11 +412,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ]),
                           ),
                           IconButton(
-                            tooltip: 'Stop ${r.name}',
+                            tooltip: 'Delete ${r.name}',
                             icon: const Icon(Icons.close_rounded),
                             onPressed: () => _stopRegular(r),
                           ),
                         ]),
+                        ),
+                    ],
                   ]),
                 ),
               ),
@@ -411,7 +446,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Text('${money(lends.fold(0.0, (s, l) => s + l.amount), decimals: 0)} to take back',
                           style: const TextStyle(fontSize: 13)),
                       for (final l in lends)
-                        Row(children: [
+                        InkWell(
+                          onTap: () => addLend(context, lend: l), // tap to edit
+                          child: Row(children: [
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text('${l.person} · ${money(l.amount)}',
@@ -419,7 +456,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                               Text(
-                                  'Lent ${friendlyDate(l.date)} · '
+                                  '${l.note.isEmpty ? '' : '${l.note} · '}Lent ${friendlyDate(l.date)} · '
                                   '${l.remindOn.isAfter(DateTime.now()) ? 'reminder ${DateFormat('d MMM').format(l.remindOn)}' : 'due back'}',
                                   style: const TextStyle(fontSize: 13)),
                             ]),
@@ -434,6 +471,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             child: const Text('Got it back'),
                           ),
                         ]),
+                        ),
                     ],
                   ]),
                 ),
