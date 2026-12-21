@@ -271,8 +271,49 @@ def update_group_expense(db, group_id: int, expense_id: int, expense: schemas.Gr
     if old["paid_by"] != user_id and group.created_by != user_id:
         raise HTTPException(status_code=403, detail="Only expense creator or group admin can edit expenses")
     changes = _group_expense_fields(db, group, expense, expense_id, old["paid_by"])
+    # a split marked paid stays paid only if its amount didn't change; a new amount is owed in full again
+    # (shows as owed, rather than hiding what's still due)
+    was = {s["user_id"]: s for s in old.get("splits", [])}
+    for s in changes["splits"]:
+        o = was.get(s["user_id"])
+        s["paid"] = bool(o and o.get("paid") and abs(o["amount"] - s["amount"]) < 0.005)
     db.group_expenses.update_one({"id": expense_id}, {"$set": changes})
     return Doc({**old, **changes})
+
+
+def set_split_paid(db, group_id: int, expense_id: int, member_id: int, paid: bool, user_id: int):
+    """Marks [member_id]'s share of an expense as paid back to whoever paid it (or not). The two of them or the
+    group's maker can."""
+    group = _group_for_member(db, group_id, user_id)
+    e = db.group_expenses.find_one({"id": expense_id, "group_id": group.id}, NO_ID)
+    if not e:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    if user_id not in (member_id, e["paid_by"], group.created_by):
+        raise HTTPException(status_code=403, detail="Only the two people in it or the group's maker can mark it")
+    if member_id == e["paid_by"]:
+        raise HTTPException(status_code=400, detail="Whoever paid owes nothing for it")
+    r = db.group_expenses.update_one({"id": expense_id, "splits.user_id": member_id}, {"$set": {"splits.$.paid": paid}})
+    if r.matched_count == 0:
+        raise HTTPException(status_code=404, detail="They have no share in this expense")
+    return {"paid": paid}
+
+
+def settle_up(db, group_id: int, user_id: int, other_id: int):
+    """You and [other_id] have squared up: every unpaid share between you two, both ways, is marked paid."""
+    group = _group_for_member(db, group_id, user_id)
+    if other_id == user_id or not _is_member(db, group.id, other_id):
+        raise HTTPException(status_code=400, detail="Pick someone else in this group")
+    count = 0
+    for e in db.group_expenses.find({"group_id": group.id, "paid_by": {"$in": [user_id, other_id]}}, NO_ID):
+        owes = other_id if e["paid_by"] == user_id else user_id
+        splits = e.get("splits", [])
+        hits = [s for s in splits if s["user_id"] == owes and not s.get("paid")]
+        if hits:
+            for s in hits:
+                s["paid"] = True
+            db.group_expenses.update_one({"id": e["id"]}, {"$set": {"splits": splits}})
+            count += len(hits)
+    return {"settled": count}
 
 
 def get_group_expenses(db, group_id: int, user_id: int, skip: int = 0, limit: int = 100):
@@ -346,17 +387,20 @@ def remove_group_member(db, group_id: int, member_id: int, user_id: int):
 def get_group_summary(db, group_id: int, user_id: int):
     group = _group_for_member(db, group_id, user_id)
     # ponytail: sums in Python over the group's expenses; switch to an aggregation pipeline if groups get huge.
-    paid, share = defaultdict(float), defaultdict(float)
+    paid, share, repaid = defaultdict(float), defaultdict(float), defaultdict(float)
     for e in db.group_expenses.find({"group_id": group.id}, {"paid_by": 1, "amount": 1, "splits": 1}):
         paid[e["paid_by"]] += e["amount"]
         for s in e.get("splits", []):
             share[s["user_id"]] += s["amount"]
+            if s.get("paid") and s["user_id"] != e["paid_by"]:  # paid back: square that much between the two
+                repaid[s["user_id"]] += s["amount"]
+                repaid[e["paid_by"]] -= s["amount"]
     rows = []
     for user in get_group_members(db, group.id, Doc(id=user_id)):
         p, s = paid[user.id], share[user.id]
         rows.append({
             "id": user.id, "full_name": user.full_name, "email": user.email,
-            "paid": round(p, 2), "share": round(s, 2), "balance": round(p - s, 2),
+            "paid": round(p, 2), "share": round(s, 2), "balance": round(p - s + repaid[user.id], 2),
         })
     return rows
 

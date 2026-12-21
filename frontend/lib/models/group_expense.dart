@@ -74,3 +74,17 @@ class ExpenseSplit {
     );
   }
 }
+
+/// What [them] owes [me] in [expenses]: shares not yet paid back between the two of us, netted.
+/// Below 0: [me] owes [them].
+double owedBetween(Iterable<GroupExpense> expenses, int me, int them) {
+  var net = 0.0;
+  for (final e in expenses) {
+    if (e.paidBy != me && e.paidBy != them) continue;
+    final debtor = e.paidBy == me ? them : me;
+    for (final s in e.splits) {
+      if (s.userId == debtor && !s.paid) net += e.paidBy == me ? s.amount : -s.amount;
+    }
+  }
+  return net;
+}

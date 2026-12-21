@@ -155,6 +155,29 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 Text(money(e.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
               ]),
             ),
+          if (_group.splits && _apiService.me?['id'] is int && id != _apiService.me?['id']) ...[
+            const SizedBox(height: 16),
+            Builder(builder: (_) {
+              // ponytail: from the expenses loaded here (the newest 100); the server settles all of them
+              final net = owedBetween(_expenses, _apiService.me!['id'] as int, id);
+              final square = net.abs() < .01;
+              return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(square ? 'You and $name are square' : net > 0 ? '$name owes you ${money(net)}' : 'You owe $name ${money(-net)}',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                if (!square) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _settleUp(id, name, net);
+                    },
+                    icon: const Icon(Icons.handshake_outlined),
+                    label: const Text('Settle up'),
+                  ),
+                ],
+              ]);
+            }),
+          ],
           // the maker can remove anyone else; anyone else can leave. The server checks they're settled up.
           if (id != _group.createdBy && (_isMaker || id == _apiService.me?['id'])) ...[
             const SizedBox(height: 16),
@@ -170,6 +193,51 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
         ]),
       ),
     );
+  }
+
+  /// Squares up with [id]: every unpaid share between you two is marked paid.
+  Future<void> _settleUp(int id, String name, double net) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Settle up with $name?'),
+        content: Text(net > 0
+            ? 'Did $name pay you ${money(net)}? Every share between you two is marked paid.'
+            : 'Did you pay $name ${money(-net)}? Every share between you two is marked paid.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, settled')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _apiService.settleUp(_group.id, id);
+      await _loadGroupExpenses();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Settled up with $name')));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+      }
+    }
+  }
+
+  /// One share paid back (or not), from an expense's split list.
+  Future<void> _markSplit(GroupExpense e, ExpenseSplit s, bool paid) async {
+    final who = s.userId == _apiService.me?['id'] ? 'Your' : "${_getUserName(s.userId)}'s";
+    try {
+      await _apiService.setSplitPaid(_group.id, e.id, s.userId, paid);
+      await _loadGroupExpenses();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$who ${money(s.amount)} marked ${paid ? 'paid' : 'not paid'}'),
+        action: SnackBarAction(label: 'Undo', onPressed: () => _markSplit(e, s, !paid)),
+      ));
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$err'.replaceFirst('Exception: ', ''))));
+      }
+    }
   }
 
   Future<void> _removeMember(int id, String name) async {
@@ -433,11 +501,21 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                           money(split.amount),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        if (split.paid)
-                          const Padding(
-                            padding: EdgeInsets.only(left: 8.0),
-                            child: Icon(Icons.check_circle_outline_rounded, size: 18),
-                          ),
+                        // whoever paid owes nothing; the two people in a share, or the maker, mark it paid back
+                        if (_group.splits && split.userId != expense.paidBy) ...[
+                          const SizedBox(width: 8),
+                          if ([split.userId, expense.paidBy].contains(_apiService.me?['id']) || _isMaker)
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.pop(context);
+                                _markSplit(expense, split, !split.paid);
+                              },
+                              icon: Icon(split.paid ? Icons.check_circle_rounded : Icons.radio_button_unchecked, size: 18),
+                              label: Text(split.paid ? 'Paid' : 'Mark paid'),
+                            )
+                          else if (split.paid)
+                            const Icon(Icons.check_circle_outline_rounded, size: 18),
+                        ],
                       ],
                     ),
                   ],

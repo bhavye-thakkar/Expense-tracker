@@ -29,9 +29,16 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = "Spendscape" // added to Flutter's own, not replacing them
     }
 
     buildTypes {
+        // Debug builds install beside the real app, with their own data, as "Spendscape QA": try changes on
+        // the phone against a local server without touching your account.
+        debug {
+            applicationIdSuffix = ".qa"
+            manifestPlaceholders["appName"] = "Spendscape QA"
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

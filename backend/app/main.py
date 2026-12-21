@@ -396,6 +396,30 @@ def remove_group_member(
     return crud.remove_group_member(db, group_id, member_id, current_user.id)
 
 
+@app.put("/groups/{group_id}/expenses/{expense_id}/splits/{member_id}")
+def set_split_paid(
+    group_id: int,
+    expense_id: int,
+    member_id: int,
+    body: schemas.SplitPaid,
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    """Marks one person's share of an expense as paid back, or not."""
+    return crud.set_split_paid(db, group_id, expense_id, member_id, body.paid, current_user.id)
+
+
+@app.post("/groups/{group_id}/settle")
+def settle_up(
+    group_id: int,
+    body: schemas.SettleUp,
+    db=Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    """You and someone else squared up: every unpaid share between you two is marked paid."""
+    return crud.settle_up(db, group_id, current_user.id, body.with_user_id)
+
+
 @app.get("/groups/{group_id}/summary", response_model=List[schemas.MemberSummary])
 def group_summary(
     group_id: int,

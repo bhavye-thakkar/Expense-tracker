@@ -473,6 +473,21 @@ class ApiService {
     return Group.fromJson(jsonDecode(_text(r)));
   }
 
+  /// Marks [userId]'s share of an expense as paid back to whoever paid it, or not.
+  Future<void> setSplitPaid(int groupId, int expenseId, int userId, bool paid) async {
+    final r = await http.put(Uri.parse('$baseUrl/groups/$groupId/expenses/$expenseId/splits/$userId'),
+        headers: _headers, body: jsonEncode({'paid': paid}));
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not mark it'));
+  }
+
+  /// You and [userId] squared up: every unpaid share between you two is marked paid. Returns how many.
+  Future<int> settleUp(int groupId, int userId) async {
+    final r = await http.post(Uri.parse('$baseUrl/groups/$groupId/settle'),
+        headers: _headers, body: jsonEncode({'with_user_id': userId}));
+    if (r.statusCode != 200) throw Exception(_detail(_text(r), 'Could not settle up'));
+    return (jsonDecode(_text(r))['settled'] as num).toInt();
+  }
+
   /// The group's maker removes [userId], or you leave (your own id). The server refuses until they're settled up.
   Future<void> removeGroupMember(int groupId, int userId) async {
     final r = await http.delete(Uri.parse('$baseUrl/groups/$groupId/members/$userId'), headers: _headers);

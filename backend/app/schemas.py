@@ -163,6 +163,14 @@ class MemberAdd(BaseModel):
         return self
 
 
+class SplitPaid(BaseModel):
+    paid: bool
+
+
+class SettleUp(BaseModel):
+    with_user_id: int  # the other person you squared up with
+
+
 class MemberSummary(GroupMemberBase):
     paid: float
     share: float
