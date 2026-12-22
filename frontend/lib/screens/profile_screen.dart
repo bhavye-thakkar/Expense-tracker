@@ -10,6 +10,7 @@ import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/expense_sheet.dart';
+import '../widgets/regular_sheet.dart';
 import 'add_expense_screen.dart';
 import 'login_screen.dart';
 import 'sms_import_screen.dart';
@@ -150,50 +151,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ]),
       ),
     );
-  }
-
-  /// Deletes a regular payment: just the schedule, or the payments it already added too.
-  Future<void> _stopRegular(RegularPayment r) async {
-    final mine = addedBy(r, _expenses), n = mine.length;
-    final total = money(mine.fold(0.0, (s, e) => s + e.amount));
-    final all = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete "${r.name}"?'),
-        content: Text(n == 0
-            ? 'It won\'t add itself any more.'
-            : 'It won\'t add itself any more. It already added $n ${n == 1 ? 'payment' : 'payments'} ($total). '
-                'Delete ${n == 1 ? 'that' : 'those'} too, or keep ${n == 1 ? 'it' : 'them'}?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          if (n > 0)
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: Theme.of(ctx).colorScheme.error),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(n == 1 ? 'And its payment' : 'And its $n payments'),
-            ),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, false), child: Text(n == 0 ? 'Delete' : 'Only the schedule')),
-        ],
-      ),
-    );
-    if (all == null) return;
-    await RegularPayments.remove(r.id);
-    if (!all) return;
-    var failed = 0;
-    for (final e in mine) {
-      try {
-        await _api.deleteExpense(e.id!);
-      } catch (_) {
-        failed++; // offline, or already deleted by hand
-      }
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(failed == 0
-              ? 'Deleted ${r.name} and ${n == 1 ? 'its payment' : 'its $n payments'}'
-              : 'Deleted ${r.name}; $failed of its payments could not be deleted')));
-    }
   }
 
   /// "482915" -> "482 915", easier to read out.
@@ -383,7 +340,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Row(children: [
                       const IconRing(Icons.event_repeat_rounded),
                       const SizedBox(width: 12),
-                      title('Regular payments'),
+                      Expanded(child: title('Scheduled payments')),
+                      IconButton(
+                        tooltip: 'Schedule a payment',
+                        icon: const Icon(Icons.add_rounded),
+                        onPressed: () => Navigator.push(context,
+                            MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, schedule: true))),
+                      ),
                     ]),
                     const SizedBox(height: 12),
                     if (regular.isEmpty)
@@ -393,12 +356,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const Text('Tap one to edit or delete it.', style: TextStyle(fontSize: 13)),
                       for (final r in regular)
                         InkWell(
-                          onTap: () => showEditDelete(context,
-                              title: r.name,
-                              subtitle: '${money(r.amount)} · ${r.paymentMethod} · ${r.label}',
-                              onEdit: () => Navigator.push(context,
-                                  MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, regular: r))),
-                              onDelete: () => _stopRegular(r)),
+                          onTap: () => openRegular(context, r, _expenses),
                           child: Row(children: [
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -413,8 +371,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           IconButton(
                             tooltip: 'Delete ${r.name}',
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => _stopRegular(r),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () => deleteRegular(context, r, _expenses),
                           ),
                         ]),
                         ),

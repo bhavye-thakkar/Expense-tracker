@@ -11,6 +11,8 @@ from datetime import datetime
 import requests
 from fastapi import HTTPException
 
+from .clock import now_ist
+
 URL = "https://www.goodreturns.in/{fuel}-price-in-{city}.html"
 UA = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
 SLUGS = {"delhi": "new-delhi", "bengaluru": "bangalore", "gurugram": "gurgaon"}  # the site's names for these
@@ -57,7 +59,7 @@ def prices(city: str) -> dict:
         found = dict(zip(RANGES, pool.map(lambda f: parse(_title(f, slug), f), RANGES)))
     if not any(p for p, _ in found.values()):
         raise HTTPException(status_code=502, detail=f"Couldn't find fuel prices for {city}")
-    out = {"city": city, "date": next((d for _, d in found.values() if d), datetime.now().date().isoformat())}
+    out = {"city": city, "date": next((d for _, d in found.values() if d), now_ist().date().isoformat())}
     out.update({fuel: p for fuel, (p, _) in found.items()})
     _cache[city.lower()] = (time.time(), out)
     return out

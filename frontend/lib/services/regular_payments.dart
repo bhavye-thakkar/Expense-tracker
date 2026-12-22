@@ -32,6 +32,9 @@ class RegularPayment {
   /// Ids of the expenses it has added, so stopping it can delete them too. Empty for ones from before this was kept.
   final List<int> added;
 
+  /// Tags picked by hand, put on every payment it adds.
+  final List<String> tags;
+
   const RegularPayment({
     required this.id,
     required this.name,
@@ -45,6 +48,7 @@ class RegularPayment {
     this.times,
     this.onDay,
     this.added = const [],
+    this.tags = const [],
   });
 
   /// The n-th date it's due (0 = [start]). Monthly on the 31st falls on the last day of shorter months.
@@ -77,19 +81,20 @@ class RegularPayment {
 
   RegularPayment copyWith({int? done, List<int>? added}) => RegularPayment(
       id: id, name: name, category: category, paymentMethod: paymentMethod, every: every, amount: amount,
-      start: start, done: done ?? this.done, interval: interval, times: times, onDay: onDay, added: added ?? this.added);
+      start: start, done: done ?? this.done, interval: interval, times: times, onDay: onDay, added: added ?? this.added,
+      tags: tags);
 
   Map<String, dynamic> toJson() => {
         'id': id, 'name': name, 'category': category, 'payment_method': paymentMethod, 'every': every,
         'amount': amount, 'start': start.toIso8601String(), 'done': done, 'interval': interval, 'times': times,
-        'on_day': onDay, 'added': added,
+        'on_day': onDay, 'added': added, 'tags': tags,
       };
 
   factory RegularPayment.fromJson(Map<String, dynamic> j) => RegularPayment(
         id: j['id'], name: j['name'], category: j['category'], paymentMethod: j['payment_method'],
         every: j['every'], amount: (j['amount'] as num).toDouble(), start: DateTime.parse(j['start']),
         done: j['done'] ?? 0, interval: j['interval'] ?? 1, times: j['times'], onDay: j['on_day'],
-        added: List<int>.from(j['added'] ?? const []),
+        added: List<int>.from(j['added'] ?? const []), tags: List<String>.from(j['tags'] ?? const []),
       );
 }
 
@@ -115,7 +120,8 @@ RegularPayment rescheduled(RegularPayment old,
     required String every,
     required int interval,
     int? onDay,
-    int? timesLeft}) {
+    int? timesLeft,
+    List<String> tags = const []}) {
   // ponytail: counts again from the picked date. occurrence(0) is the next payment and nothing before it comes
   // due again, so an edit can't re-add old payments; "how many more" becomes the new total, so "3 of 12 done"
   // reads "0 of 9" after an edit. A date in the past catches up from there on the next open (same-day,
@@ -131,7 +137,8 @@ RegularPayment rescheduled(RegularPayment old,
       interval: interval,
       onDay: onDay,
       times: timesLeft,
-      added: old.added); // its past payments stay its own, for Stop to delete
+      added: old.added, // its past payments stay its own, for Delete to find
+      tags: tags);
 }
 
 /// The scheduled payment that comes next, with its date and the one before it (for the progress bar).
@@ -182,24 +189,30 @@ class RegularPayments {
 bool _running = false;
 
 /// Adds every regular payment that has come due, catching up on days the app wasn't opened. A date that
-/// already has an expense of the same amount (say the SMS import added it) is skipped, not added twice.
+/// already has an expense of the same amount (say the SMS import added it) is skipped, not added twice. Each
+/// expense stands in for one payment only, and never one another schedule added: ₹500 cash and ₹500 UPI due
+/// on the same day are both added.
 Future<({int added, int skipped})> addDueRegularPayments() async {
   if (_running || RegularPayments.list.value.isEmpty) return (added: 0, skipped: 0);
   _running = true;
   var added = 0, skipped = 0;
   try {
     final api = ApiService();
-    final existing = await api.getExpenses();
+    final all = await api.getExpenses();
+    final scheduled = {for (final r in RegularPayments.list.value) ...r.added};
+    final existing = [for (final e in all) if (!scheduled.contains(e.id)) e];
     for (var r in RegularPayments.list.value) {
       for (final day in r.dueBy(DateTime.now())) {
+        if (!RegularPayments.list.value.contains(r)) break; // edited or deleted while this was adding
         int? id; // a day already there (say from SMS) isn't this payment's to delete later
-        if (findDuplicate(existing, r.amount, day) != null) {
+        final there = findDuplicate(existing, r.amount, day);
+        if (there != null) {
+          existing.remove(there);
           skipped++;
         } else {
           final e = await api.createExpense(Expense(
               date: day, category: r.category, amount: r.amount, description: '$regularMark${r.name}',
-              paymentMethod: r.paymentMethod));
-          existing.add(e);
+              paymentMethod: r.paymentMethod, tags: r.tags));
           id = e.id;
           added++;
         }

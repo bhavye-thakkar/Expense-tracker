@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -7,6 +9,8 @@ import '../services/regular_payments.dart';
 import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
+import '../widgets/expense_sheet.dart';
+import '../widgets/regular_sheet.dart';
 import 'login_screen.dart';
 
 /// The categories the Add screen offers (and Profile → Budgets).
@@ -38,11 +42,15 @@ class AddExpenseScreen extends StatefulWidget {
   /// A regular payment to edit: its amount, note, category, how it's paid and how often.
   final RegularPayment? regular;
 
+  /// Opened to schedule a payment: starts at every month from tomorrow, instead of once today.
+  final bool schedule;
+
   const AddExpenseScreen({
     Key? key,
     required this.onExpenseAdded,
     this.draft,
     this.regular,
+    this.schedule = false,
   }) : super(key: key);
 
   @override
@@ -83,6 +91,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   void initState() {
     super.initState();
     _existing; // start loading now
+    if (widget.schedule) {
+      final now = DateTime.now();
+      _repeat = 'Every month';
+      _selectedDate = DateTime(now.year, now.month, now.day + 1);
+    }
     final d = widget.draft;
     if (d != null) {
       // an edit keeps a category or payment method the pills don't have (one from an SMS import)
@@ -105,6 +118,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       _selectedPaymentMethod = r.paymentMethod;
       _selectedDate = r.next;
       _onDay = r.onDay;
+      _tags.addAll(r.tags);
       _repeat = r.times == 1
           ? repeatChoices.first
           : r.interval != 1
@@ -201,7 +215,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               every: every,
               interval: interval,
               onDay: every == 'month' ? _onDay : null,
-              timesLeft: _repeat == repeatChoices.first ? 1 : int.tryParse(_timesController.text.trim())));
+              timesLeft: _repeat == repeatChoices.first ? 1 : int.tryParse(_timesController.text.trim()),
+              tags: _tags.toList()));
+          if (!_later) unawaited(addDueRegularPayments()); // due today now: add it, not on the next open
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('🔁 Regular payment saved')));
             Navigator.pop(context);
@@ -268,6 +284,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               start: day,
               done: later ? 0 : 1, // added today, this one counts as the first
               added: [if (first?.id != null) first!.id!],
+              tags: _tags.toList(),
             ));
           }
         }
@@ -278,7 +295,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(!repeats
                   ? (later
-                      ? '📅 Scheduled for $on. You get a reminder the day before'
+                      ? '📅 Scheduled for $on. You get a reminder before it'
                       : payments.length > 1
                           ? 'Added as ${payments.length} payments'
                           : 'Expense added')
@@ -303,16 +320,42 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     }
   }
 
+  /// Delete, in the top bar while editing. An expense goes with Undo; a schedule asks about its payments first.
+  Future<void> _delete() async {
+    if (_editing) {
+      deleteWithUndo(context, widget.draft!);
+      Navigator.pop(context);
+      return;
+    }
+    setState(() => _isLoading = true); // the server may be slow to say what it already added
+    final expenses = await _existing;
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+    if (await deleteRegular(context, widget.regular!, expenses) && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-          title: Text(_editingRegular
-              ? 'Edit regular payment'
-              : _editing
-                  ? 'Edit expense'
-                  : 'Add expense')),
+        title: Text(_editingRegular
+            ? 'Edit scheduled payment'
+            : _editing
+                ? 'Edit expense'
+                : widget.schedule
+                    ? 'Schedule a payment'
+                    : 'Add expense'),
+        actions: [
+          if (_editing || _editingRegular)
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: _isLoading ? null : _delete,
+            ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         child: Form(
@@ -374,6 +417,11 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               _choices('Category', _categories, _selectedCategory, (v) => setState(() => _selectedCategory = v),
                   icon: iconFor),
               const SizedBox(height: 24),
+              if (widget.schedule || _editingRegular) ...[
+                Text(_editingRegular ? 'Next payment on' : 'First payment on',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+                const SizedBox(height: 12),
+              ],
               // Date, as a gray pill row
               Material(
                 color: cs.surfaceContainerHighest,
@@ -503,7 +551,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   ]),
                 ),
               ],
-              if (!_editingRegular) ...[ // a regular payment keeps no tags; its note's words still tag what it adds
               const SizedBox(height: 24),
               const Text('Tags', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
               const SizedBox(height: 12),
@@ -527,7 +574,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     ),
                 ]),
               ),
-              ],
               const SizedBox(height: 24),
               TextFormField(
                 controller: _descriptionController,
@@ -543,7 +589,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: cs.surface))
                     : Text(_editing || _editingRegular
                         ? 'Save changes'
-                        : _later
+                        : _later || widget.schedule
                             ? 'Schedule payment'
                             : 'Save expense'),
               ),

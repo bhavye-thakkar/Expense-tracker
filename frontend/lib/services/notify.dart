@@ -13,7 +13,8 @@ import 'regular_payments.dart';
 typedef Reminder = ({DateTime at, String title, String body});
 
 /// Every reminder to plan from [now]: the day before each coming payment (9 am, next 60 days; daily ones are
-/// left out, they'd ping every day), and the day to take back money lent (10 am). Soonest first, at most 50.
+/// left out, they'd ping every day), or on its day when that has passed (scheduled this afternoon for
+/// tomorrow); and the day to take back money lent (10 am). Soonest first, at most 50.
 List<Reminder> reminders(DateTime now, List<RegularPayment> regular, List<Lend> lends) {
   final out = <Reminder>[];
   for (final r in regular) {
@@ -21,11 +22,12 @@ List<Reminder> reminders(DateTime now, List<RegularPayment> regular, List<Lend> 
     for (var n = r.done; r.times == null || n < r.times!; n++) {
       final due = r.occurrence(n);
       if (due.isAfter(now.add(const Duration(days: 60)))) break;
-      final at = DateTime(due.year, due.month, due.day - 1, 9);
+      final before = DateTime(due.year, due.month, due.day - 1, 9), early = before.isAfter(now);
+      final at = early ? before : DateTime(due.year, due.month, due.day, 9);
       if (at.isAfter(now)) {
         out.add((
           at: at,
-          title: '${r.name} is due tomorrow',
+          title: '${r.name} is due ${early ? 'tomorrow' : 'today'}',
           body: '${money(r.amount)} by ${r.paymentMethod} · ${r.label}'
         ));
       }

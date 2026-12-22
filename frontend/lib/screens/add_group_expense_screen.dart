@@ -171,6 +171,33 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
     super.dispose();
   }
 
+  /// Asks, then deletes the group expense being edited, for everyone.
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this expense?'),
+        content: const Text('It is deleted for everyone in the group.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _isLoading = true);
+    try {
+      await _apiService.deleteGroupExpense(widget.groupId, widget.expense!.id);
+      if (!mounted) return;
+      widget.onExpenseAdded(); // reloads the group
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+    }
+  }
+
   Widget _buildSplitTypeSelector() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,6 +242,15 @@ class _AddGroupExpenseScreenState extends State<AddGroupExpenseScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.expense == null ? 'Add group expense' : 'Edit group expense'),
+        actions: [
+          if (widget.expense != null)
+            IconButton(
+              tooltip: 'Delete',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: _isLoading ? null : _delete,
+            ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),

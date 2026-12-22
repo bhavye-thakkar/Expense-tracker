@@ -10,14 +10,21 @@ import '../services/tags.dart';
 import '../theme.dart';
 import '../utils/prefs.dart';
 
+/// Takes a saved expense off every list at once; it's deleted on the server only if Undo isn't tapped.
+void deleteWithUndo(BuildContext context, Expense e) {
+  ApiService.hide(e.id!, true);
+  showUndo(context, 'Expense deleted',
+      undo: () => ApiService.hide(e.id!, false), commit: () => ApiService().deleteExpense(e.id!));
+}
+
 /// One payment, opened from a list: how much, what, when, how it was paid, its tags, with Edit and Delete when
-/// it's saved (has an id). [onDelete] lets the list hide it at once; without one it goes, with Undo, on the reload.
+/// it's saved (has an id). [onDelete] replaces the usual delete, for a list that hides the row itself.
 void showExpenseSheet(BuildContext context, Expense e, {VoidCallback? onDelete}) {
   HapticFeedback.selectionClick();
   final delete = onDelete ??
       (e.id == null
           ? null
-          : () => showUndo(context, 'Expense deleted', undo: () {}, commit: () => ApiService().deleteExpense(e.id!)));
+          : () => deleteWithUndo(context, e));
   final cs = Theme.of(context).colorScheme;
   final title = e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, '');
   final tags = tagsOf(e);

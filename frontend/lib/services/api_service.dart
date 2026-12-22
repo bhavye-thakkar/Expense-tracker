@@ -23,6 +23,13 @@ class ApiService {
   /// Bumped after any expense is created or deleted; screens listen and reload.
   static final changes = ValueNotifier<int>(0);
 
+  /// Deleted but still within Undo: left out of every list right away.
+  static final _hidden = <int>{};
+  static void hide(int expenseId, bool on) {
+    on ? _hidden.add(expenseId) : _hidden.remove(expenseId);
+    changes.value++;
+  }
+
   static const String baseUrl = String.fromEnvironment('API_URL', defaultValue: 'http://127.0.0.1:8000');
   String? _token;
   String? _tokenType;
@@ -160,7 +167,7 @@ class ApiService {
 
       if (response.statusCode == 200) {
         List<dynamic> data = json.decode(_text(response));
-        return data.map((json) => Expense.fromJson(json)).toList();
+        return data.map((json) => Expense.fromJson(json)).where((e) => !_hidden.contains(e.id)).toList();
       } else if (response.statusCode == 401) {
         await _clearToken();
         throw Exception('Unauthorized. Please log in again.');

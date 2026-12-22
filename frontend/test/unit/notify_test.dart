@@ -19,12 +19,16 @@ RegularPayment _r(String name, String every, DateTime start, {int done = 0, int 
 void main() {
   final now = DateTime(2026, 12, 16, 12); // noon
 
-  test('a payment is reminded at 9 am the day before; ones already past are skipped', () {
+  test('a payment is reminded at 9 am the day before, or on its day when that is already past', () {
     final plan = reminders(now, [_r('Rent', 'month', DateTime(2026, 12, 17), times: 2)], []);
-    // 17 Dec's 9 am reminder (16 Dec) is already gone; 17 Jan's is on 16 Jan.
-    expect(plan.map((r) => r.at), [DateTime(2027, 1, 16, 9)]);
-    expect(plan.single.title, 'Rent is due tomorrow');
-    expect(plan.single.body, contains('every month · 0 of 2 done'));
+    // for 17 Dec, 9 am on the 16th is already gone, so it reminds on the 17th; 17 Jan's is on 16 Jan
+    expect(plan.map((r) => (r.at, r.title)), [
+      (DateTime(2026, 12, 17, 9), 'Rent is due today'),
+      (DateTime(2027, 1, 16, 9), 'Rent is due tomorrow'),
+    ]);
+    expect(plan.last.body, contains('every month · 0 of 2 done'));
+    // due today and 9 am is gone: nothing left to remind
+    expect(reminders(now, [_r('Rent', 'day', DateTime(2026, 12, 16), times: 1)], []), isEmpty);
   });
 
   test('a one-off later payment, weekly ones within 60 days, no daily pings', () {

@@ -14,6 +14,7 @@ from passlib.context import CryptContext
 from pymongo import ReturnDocument
 
 from . import schemas
+from .clock import now_ist
 from .database import next_id
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -167,12 +168,12 @@ def _member_ids(db, group_id: int) -> list[int]:
 
 def _add_member(db, group_id: int, user_id: int) -> Doc:
     return _insert(db.group_members, "group_members",
-                   {"user_id": user_id, "group_id": group_id, "joined_at": datetime.utcnow()})
+                   {"user_id": user_id, "group_id": group_id, "joined_at": now_ist()})
 
 
 def create_group(db, name: str, user_id: int, kind: str = "split", description: str = None):
     group = _insert(db.groups, "groups", {"name": name, "kind": kind, "description": description or None,
-                                          "created_by": user_id, "created_at": datetime.utcnow()})
+                                          "created_by": user_id, "created_at": now_ist()})
     _add_member(db, group.id, user_id)
     return group
 
@@ -464,7 +465,7 @@ def group_expenses_csv(db, group_id: int, user_id: int) -> str:
 
 def spending_summary(db, user, now: datetime = None) -> str:
     """Compact plain-text digest of the user's own expenses, for the AI chat prompt."""
-    now = now or datetime.now()
+    now = now or now_ist()
     this_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     last_month = (this_month - timedelta(days=1)).replace(day=1)
 

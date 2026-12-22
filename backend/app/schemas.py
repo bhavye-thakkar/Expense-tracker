@@ -1,6 +1,8 @@
-from pydantic import BaseModel, EmailStr, Field, constr, confloat, model_validator
+from pydantic import BaseModel, EmailStr, Field, constr, confloat, field_validator, model_validator
 from datetime import datetime
 from typing import Annotated, Literal, Optional
+
+from .clock import to_ist
 
 
 # Common base class for expense schemas
@@ -9,6 +11,11 @@ class ExpenseSchemaBase(BaseModel):
     amount: confloat(ge=0)
     description: Optional[str] = None
     date: datetime
+
+    @field_validator("date")
+    @classmethod
+    def in_indian_time(cls, d):
+        return to_ist(d)
 
 
 class ExpenseBase(ExpenseSchemaBase):

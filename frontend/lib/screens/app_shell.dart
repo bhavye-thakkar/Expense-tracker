@@ -64,6 +64,9 @@ class _AppShellState extends State<AppShell> {
         switch (action) {
           case 'add':
             Navigator.push(context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {})));
+          case 'schedule':
+            Navigator.push(
+                context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, schedule: true)));
           case 'sms':
             Navigator.push(context, MaterialPageRoute(builder: (_) => const SmsImportScreen()));
           case 'split':
@@ -252,6 +255,7 @@ class _AddSheet extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           row(Icons.edit_note_rounded, 'Add an expense', 'Amount, category, done', 'add'),
+          row(Icons.event_repeat_rounded, 'Schedule a payment', 'Rent, EMIs, Netflix: adds itself on the day', 'schedule'),
           row(Icons.sms_outlined, 'Import from SMS', 'Bank and UPI payments from your inbox', 'sms'),
           row(Icons.groups_outlined, 'Split with friends', 'Open your groups', 'split'),
         ]),

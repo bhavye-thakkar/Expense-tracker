@@ -18,6 +18,7 @@ import '../theme.dart';
 import '../utils/prefs.dart';
 import '../widgets/analytics_bento.dart' show smoothPath;
 import '../widgets/expense_sheet.dart';
+import '../widgets/regular_sheet.dart';
 import '../widgets/motion.dart';
 import 'add_expense_screen.dart';
 import 'sms_import_screen.dart';
@@ -1591,6 +1592,7 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
       valueListenable: RegularPayments.list,
       builder: (_, list, __) {
         final next = nextPayment(list);
+        final coming = [...list]..sort((a, b) => a.next.compareTo(b.next));
         final lent = Lends.list.value.fold(0.0, (s, l) => s + l.amount);
         final progress = next == null || next.prev == null
             ? 0.0
@@ -1652,7 +1654,6 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
               const SizedBox(height: 14),
               for (final (k, v) in [
                 ('Still due this month', money(dueThisMonth(list, now), decimals: 0)),
-                ('Scheduled payments', '${list.length}'),
                 ('Lent out', money(lent, decimals: 0)),
               ])
                 Padding(
@@ -1663,6 +1664,34 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
                     Text(v, style: _mono(12, color: _ink)),
                   ]),
                 ),
+              if (coming.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text('Scheduled', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                // each opens with Edit and Delete
+                for (final r in coming)
+                  Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => openRegular(context, r, _expenses),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(children: [
+                          Expanded(
+                            child: Text('${r.name} · ${DateFormat('d MMM').format(r.next)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _ink)),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(money(r.amount, decimals: 0), style: _mono(13, color: _ink)),
+                          const SizedBox(width: 4),
+                          Icon(Icons.more_vert_rounded, size: 18, color: _ink.withOpacity(.6)),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ],
               const SizedBox(height: 18),
               SizedBox(
                 height: 48,
@@ -1711,7 +1740,9 @@ class _NextPaymentTileState extends State<_NextPaymentTile> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
                     onTap: () => Navigator.push(
-                        context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}))),
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, schedule: true))),
                     child: const Padding(
                       padding: EdgeInsets.symmetric(vertical: 14),
                       child: Center(

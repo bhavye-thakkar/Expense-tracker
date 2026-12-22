@@ -8,6 +8,77 @@ import '../theme.dart';
 import '../utils/prefs.dart';
 
 
+/// Rename a group, change its description, or switch between splitting bills and just tracking. Only its maker
+/// may. Saves it and returns the new one; null if cancelled or refused (it says why).
+Future<Group?> editGroup(BuildContext context, Group group) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final name = TextEditingController(text: group.name);
+  final about = TextEditingController(text: group.description);
+  var kind = group.kind;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Edit group'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            controller: name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Name'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: about,
+            maxLength: 300,
+            maxLines: 2,
+            minLines: 1,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Description (optional)'),
+          ),
+          const SizedBox(height: 16),
+          Pills(
+            items: const ['Split bills', 'Just track'],
+            value: kind == 'track' ? 1 : 0,
+            onChanged: (i) => set(() => kind = i == 1 ? 'track' : 'split'),
+          ),
+          const SizedBox(height: 8),
+          const Text('A new kind applies to expenses added from now on.', style: TextStyle(fontSize: 13)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true || name.text.trim().isEmpty) return null;
+  try {
+    final g = await ApiService()
+        .updateGroup(group.id, name: name.text.trim(), kind: kind, description: about.text.trim());
+    messenger.showSnackBar(const SnackBar(content: Text('Group saved')));
+    return g;
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('$e'.replaceFirst('Exception: ', ''))));
+    return null;
+  }
+}
+
+/// "Delete this group?" True to go ahead.
+Future<bool> confirmDeleteGroup(BuildContext context, Group group) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${group.name}"?'),
+        content: const Text('The group and all its expenses are deleted for every member.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    ) ??
+    false;
+
 class GroupDetailScreen extends StatefulWidget {
   final Group group;
 
@@ -374,78 +445,16 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   bool get _isMaker => _apiService.me?['id'] == _group.createdBy;
 
-  /// Rename, or switch between splitting bills and just tracking. Only the group's maker sees this.
   Future<void> _editGroup() async {
-    final name = TextEditingController(text: _group.name);
-    final about = TextEditingController(text: _group.description);
-    var kind = _group.kind;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Text('Edit group'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TextField(
-              controller: name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Name'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: about,
-              maxLength: 300,
-              maxLines: 2,
-              minLines: 1,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Description (optional)'),
-            ),
-            const SizedBox(height: 16),
-            Pills(
-              items: const ['Split bills', 'Just track'],
-              value: kind == 'track' ? 1 : 0,
-              onChanged: (i) => set(() => kind = i == 1 ? 'track' : 'split'),
-            ),
-            const SizedBox(height: 8),
-            const Text('A new kind applies to expenses added from now on.', style: TextStyle(fontSize: 13)),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true || name.text.trim().isEmpty) return;
-    try {
-      final g = await _apiService.updateGroup(_group.id,
-          name: name.text.trim(), kind: kind, description: about.text.trim());
-      if (!mounted) return;
-      setState(() => _group = g);
-      widget.onEdited?.call(g);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Group saved')));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
-      }
-    }
+    final g = await editGroup(context, _group);
+    if (g == null || !mounted) return;
+    setState(() => _group = g);
+    widget.onEdited?.call(g);
   }
 
   /// Asks, then goes back to the group list, which hides the group and offers Undo before deleting it.
   Future<void> _deleteGroup() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Delete "${_group.name}"?'),
-        content: const Text('The group and all its expenses are deleted for every member.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (ok == true && mounted) Navigator.pop(context, 'deleted');
+    if (await confirmDeleteGroup(context, _group) && mounted) Navigator.pop(context, 'deleted');
   }
 
   void _navigateToAddExpense() {

@@ -81,7 +81,13 @@ class _GroupListScreenState extends State<GroupListScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('You left "${gone.name}"')));
       return;
     }
-    if (result != 'deleted' || index < 0 || !mounted) return;
+    if (result == 'deleted') _remove(group);
+  }
+
+  /// Hides a group at once; it's deleted for everyone only if Undo isn't tapped.
+  void _remove(Group group) {
+    final index = _groups.indexWhere((x) => x.id == group.id);
+    if (index < 0 || !mounted) return;
     final gone = _groups[index];
     setState(() => _groups.removeAt(index));
     showUndo(context, '"${gone.name}" deleted',
@@ -90,6 +96,19 @@ class _GroupListScreenState extends State<GroupListScreen> {
         },
         commit: () => _apiService.deleteGroup(gone.id));
   }
+
+  /// The ⋮ on a group its maker sees: Edit and Delete without opening it.
+  void _menu(Group group) => showEditDelete(context,
+      title: group.name,
+      subtitle: group.description.isEmpty ? null : group.description,
+      onEdit: () async {
+        final g = await editGroup(context, group);
+        final i = _groups.indexWhere((x) => x.id == group.id);
+        if (g != null && i >= 0 && mounted) setState(() => _groups[i] = g);
+      },
+      onDelete: () async {
+        if (await confirmDeleteGroup(context, group)) _remove(group);
+      });
 
   static const _colors = [blockIndigo, blockForest, blockSalmon, blockPeriwinkle, blockAmber, blockLavender, blockLime];
 
@@ -164,7 +183,14 @@ class _GroupListScreenState extends State<GroupListScreen> {
                                         : cs.onSurfaceVariant)),
                           ]),
                         ),
-                        const Icon(Icons.north_east_rounded),
+                        if (_groups[i].createdBy == _apiService.me?['id'])
+                          IconButton(
+                            tooltip: 'Edit or delete ${_groups[i].name}',
+                            icon: const Icon(Icons.more_vert_rounded),
+                            onPressed: () => _menu(_groups[i]),
+                          )
+                        else
+                          const Icon(Icons.north_east_rounded),
                       ]),
                     ),
                   ),
