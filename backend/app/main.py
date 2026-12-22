@@ -22,7 +22,9 @@ app = FastAPI(title="Expense Tracker API")
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    # Render sets RENDER_GIT_COMMIT: shows whether a push is live yet. Unset locally and in tests.
+    commit = os.getenv("RENDER_GIT_COMMIT", "")[:7]
+    return {"status": "ok", **({"commit": commit} if commit else {})}
 
 
 def _keep_awake(base_url: str, every: float = 48):

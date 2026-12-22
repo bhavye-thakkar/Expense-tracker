@@ -9,6 +9,11 @@ def test_health_is_public_and_ok():
     assert r.json() == {"status": "ok"}
 
 
+def test_health_says_which_commit_render_runs(monkeypatch):
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0113ecb5d1f7")
+    assert TestClient(main.app).get("/health").json() == {"status": "ok", "commit": "0113ecb"}
+
+
 def test_keep_awake_pings_health(monkeypatch):
     """The loop sleeps 48s, then GETs <public url>/health; one failed ping must not kill the loop."""
     calls = []

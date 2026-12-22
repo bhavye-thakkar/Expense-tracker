@@ -45,12 +45,16 @@ class AddExpenseScreen extends StatefulWidget {
   /// Opened to schedule a payment: starts at every month from tomorrow, instead of once today.
   final bool schedule;
 
+  /// How it was paid, picked ahead ('Cash' from the daily cash question).
+  final String? paidBy;
+
   const AddExpenseScreen({
     Key? key,
     required this.onExpenseAdded,
     this.draft,
     this.regular,
     this.schedule = false,
+    this.paidBy,
   }) : super(key: key);
 
   @override
@@ -91,6 +95,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   void initState() {
     super.initState();
     _existing; // start loading now
+    _selectedPaymentMethod = widget.paidBy;
     if (widget.schedule) {
       final now = DateTime.now();
       _repeat = 'Every month';

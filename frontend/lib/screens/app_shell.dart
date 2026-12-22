@@ -38,11 +38,17 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  /// A tapped "Sent ₹500 to Rahul. Lent it?" opens the lend form, filled in. Reminders just open the app.
+  /// A tapped "Sent ₹500 to Rahul. Lent it?" opens the lend form, filled in; "Spent any cash today?" opens Add
+  /// expense with Cash picked. Reminders just open the app.
   Future<void> _onNotification() async {
     final payload = Notify.tapped.value;
     if (payload == null || !mounted) return;
     Notify.tapped.value = null;
+    if (payload == cashPayload) {
+      Navigator.push(
+          context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, paidBy: 'Cash')));
+      return;
+    }
     await openLentPayload(context, payload);
   }
 

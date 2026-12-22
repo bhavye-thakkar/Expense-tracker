@@ -1,3 +1,4 @@
+import 'package:expense_tracker/models/expense.dart';
 import 'package:expense_tracker/services/lends.dart';
 import 'package:expense_tracker/services/notify.dart';
 import 'package:expense_tracker/services/regular_payments.dart';
@@ -45,6 +46,33 @@ void main() {
       ('Maid', DateTime(2027, 1, 30, 9)),
       ('Maid', DateTime(2027, 2, 13, 9)),
     ]);
+  });
+
+  test('cash is asked about once a day, at a random evening time that planning again never moves', () {
+    final plan = cashChecks(now, []);
+    expect([for (final r in plan) DateTime(r.at.year, r.at.month, r.at.day)],
+        [for (var d = 16; d < 30; d++) DateTime(2026, 12, d)]); // 14 days, one each
+    for (final r in plan) {
+      expect(r.at.isBefore(DateTime(r.at.year, r.at.month, r.at.day, 17)), isFalse);
+      expect(r.at.isAfter(DateTime(r.at.year, r.at.month, r.at.day, 21, 30)), isFalse);
+    }
+    expect({for (final r in plan) r.at.hour * 60 + r.at.minute}.length, greaterThan(9)); // really varies
+    // planned again five minutes after today's: not a second one today, and tomorrow's stays put
+    final later = cashChecks(plan.first.at.add(const Duration(minutes: 5)), []);
+    expect(later.first.at, plan[1].at);
+  });
+
+  test('the cash question says what today already has in cash', () {
+    Expense e(double amount, String method, DateTime date) =>
+        Expense(category: 'Food', amount: amount, description: '', paymentMethod: method, date: date);
+    final plan = cashChecks(now, [
+      e(40, 'Cash', DateTime(2026, 12, 16, 9)),
+      e(60, 'Cash', DateTime(2026, 12, 16)),
+      e(500, 'UPI', DateTime(2026, 12, 16, 10)),
+      e(900, 'Cash', DateTime(2026, 12, 15)),
+    ]);
+    expect(plan.first.body, contains('100.00 in cash so far'));
+    expect(plan[1].body, startsWith('Tap to add it.'));
   });
 
   test('money lent is reminded on its day at 10 am, once', () {

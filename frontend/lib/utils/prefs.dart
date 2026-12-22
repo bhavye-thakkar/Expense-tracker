@@ -12,6 +12,9 @@ class Prefs {
   static final city = ValueNotifier<String>('Ahmedabad');
   static const cities = ['Ahmedabad', 'Surat', 'Vadodara', 'Rajkot', 'Mumbai', 'Pune', 'Delhi', 'Bengaluru',
       'Hyderabad', 'Chennai', 'Kolkata', 'Jaipur', 'Lucknow', 'Chandigarh', 'Indore', 'Bhopal'];
+
+  /// "Spent any cash today?", once a day.
+  static final cashCheck = ValueNotifier<bool>(true);
   static Set<String> _importedSms = {};
 
   /// SMS payments from this day on are imported; null until the user picks a day.
@@ -31,6 +34,7 @@ class Prefs {
     Board._load(_p);
     currency.value = _p.getString('currency') ?? '₹';
     city.value = _p.getString('city') ?? city.value;
+    cashCheck.value = _p.getBool('cash_check') ?? true;
     _importedSms = (_p.getStringList('imported_sms') ?? []).toSet();
     smsSince = DateTime.tryParse(_p.getString('sms_since') ?? '');
   }
@@ -48,6 +52,11 @@ class Prefs {
   static Future<void> setCity(String c) async {
     city.value = c;
     await _p.setString('city', c);
+  }
+
+  static Future<void> setCashCheck(bool on) async {
+    cashCheck.value = on;
+    await _p.setBool('cash_check', on);
   }
 
   static Future<void> setSmsSince(DateTime d) async {

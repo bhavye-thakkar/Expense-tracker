@@ -1,16 +1,50 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../models/expense.dart';
 import '../utils/prefs.dart';
+import 'api_service.dart';
 import 'lends.dart';
 import 'regular_payments.dart';
 
 typedef Reminder = ({DateTime at, String title, String body});
+
+/// Payload of the daily cash question; tapping it opens Add expense with Cash picked.
+const cashPayload = 'cash?';
+
+/// "Spent any cash today?", once a day for the next 14 days, each at its own random time from 5 to 9:30 pm:
+/// late enough that most of the day's cash is spent. Banks text about UPI and cards, but nobody about cash.
+/// Today's says what [expenses] already has in cash.
+// ponytail: the random time comes from the date, so planning again (it happens often) can't move today's and ask
+// twice. Stops 14 days after the app was last opened.
+List<Reminder> cashChecks(DateTime now, Iterable<Expense> expenses) {
+  final out = <Reminder>[];
+  for (var d = 0; d < 14; d++) {
+    final day = DateTime(now.year, now.month, now.day + d);
+    final at = DateTime(day.year, day.month, day.day, 17,
+        Random(day.year * 10000 + day.month * 100 + day.day).nextInt(271));
+    if (!at.isAfter(now)) continue;
+    final cash = expenses
+        .where((e) =>
+            e.paymentMethod == 'Cash' &&
+            (e.date.year, e.date.month, e.date.day) == (day.year, day.month, day.day))
+        .fold(0.0, (s, e) => s + e.amount);
+    out.add((
+      at: at,
+      title: 'Spent any cash today?',
+      body: cash > 0
+          ? 'You\'ve added ${money(cash)} in cash so far. Tap to add more.'
+          : 'Tap to add it. Nothing in cash? Just swipe this away.',
+    ));
+  }
+  return out;
+}
 
 /// Every reminder to plan from [now]: the day before each coming payment (9 am, next 60 days; daily ones are
 /// left out, they'd ping every day), or on its day when that has passed (scheduled this afternoon for
@@ -53,6 +87,9 @@ class Notify {
   static final _plugin = FlutterLocalNotificationsPlugin();
   static bool _ready = false;
   static Timer? _timer;
+
+  /// The user's expenses as last loaded, for the daily cash question.
+  static final expenses = ValueNotifier<List<Expense>>([]);
   static const _planned = 100000; // ids of planned reminders; ids below this are for ones shown at once
 
   /// Payload of the notification the user tapped, for the app to act on; set it back to null once handled.
@@ -81,6 +118,8 @@ class Notify {
     RegularPayments.list.addListener(_planSoon);
     Lends.list.addListener(_planSoon);
     Prefs.currency.addListener(_planSoon); // amounts are in the text
+    Prefs.cashCheck.addListener(_planSoon);
+    expenses.addListener(_planSoon);
     _planSoon();
   }
 
@@ -105,14 +144,20 @@ class Notify {
 
   /// Drops every planned reminder and plans them again from the current lists.
   static Future<void> _plan() async {
-    final plan = reminders(DateTime.now(), RegularPayments.list.value, Lends.list.value);
+    final now = DateTime.now();
+    final plan = <(Reminder, String?)>[
+      for (final r in reminders(now, RegularPayments.list.value, Lends.list.value)) (r, null),
+      if (Prefs.cashCheck.value && ApiService().isAuthenticated)
+        for (final r in cashChecks(now, expenses.value)) (r, cashPayload),
+    ];
     try {
       for (final p in await _plugin.pendingNotificationRequests()) {
         await _plugin.cancel(p.id);
       }
       if (plan.isEmpty || !await _allowed()) return;
-      for (final (i, r) in plan.indexed) {
+      for (final (i, (r, payload)) in plan.indexed) {
         await _plugin.zonedSchedule(_planned + i, r.title, r.body, tz.TZDateTime.from(r.at, tz.UTC), _details,
+            payload: payload,
             androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle, // no exact-alarm permission needed
             uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime);
       }

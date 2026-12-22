@@ -505,6 +505,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               gap,
               Block(
+                color: blockAmber,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: Prefs.cashCheck,
+                  builder: (_, on, __) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      const IconRing(Icons.notifications_none_rounded),
+                      const SizedBox(width: 12),
+                      Expanded(child: title('Daily cash check')),
+                    ]),
+                    const SizedBox(height: 4),
+                    const Text('Asks once a day, at a random time in the evening, if you spent any cash. '
+                        'Tap it to add what you spent.', style: TextStyle(fontSize: 13)),
+                    const SizedBox(height: 16),
+                    Pills(
+                      items: const ['On', 'Off'],
+                      value: on ? 0 : 1,
+                      onChanged: (i) {
+                        HapticFeedback.selectionClick();
+                        Prefs.setCashCheck(i == 0);
+                      },
+                    ),
+                  ]),
+                ),
+              ),
+              gap,
+              Block(
                 color: blockPeriwinkle,
                 child: ValueListenableBuilder<ThemeMode>(
                   valueListenable: Prefs.themeMode,
