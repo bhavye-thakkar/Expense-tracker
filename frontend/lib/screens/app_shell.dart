@@ -13,7 +13,8 @@ import 'home_screen.dart';
 import 'profile_screen.dart';
 import 'sms_import_screen.dart';
 
-/// Logged-in app: five tabs behind a floating pill of round buttons, with add among them.
+/// Logged-in app: five tabs behind a floating pill, with add in the middle of it. Profile opens from Home's top
+/// corner, not the pill: six buttons were too many for a phone's width.
 class AppShell extends StatefulWidget {
   const AppShell({Key? key}) : super(key: key);
 
@@ -38,7 +39,7 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  /// A tapped "Sent ₹500 to Rahul. Lent it?" opens the lend form, filled in; "Spent any cash today?" opens Add
+  /// A tapped "Sent ₹500 to Rahul. Lent it?" opens the lend form, filled in; "Paid anything in cash?" opens Add
   /// expense with Cash picked. Reminders just open the app.
   Future<void> _onNotification() async {
     final payload = Notify.tapped.value;
@@ -126,24 +127,20 @@ class _NavBar extends StatelessWidget {
     (Icons.home_outlined, Icons.home_rounded, 'Home'),
     (Icons.auto_awesome_outlined, Icons.auto_awesome, 'Ask AI'),
     (Icons.groups_outlined, Icons.groups_rounded, 'Groups'),
-    (Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
+    null, // Profile
     (Icons.credit_card_outlined, Icons.credit_card_rounded, 'Cards'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    // six circles: shrink them on narrow phones so they still fit the pill
-    final size = ((MediaQuery.sizeOf(context).width - 48) / 6 - 4).clamp(44.0, 56.0);
     Widget tab(int i) {
-      final (icon, active, label) = _tabs[i];
+      final (icon, active, label) = _tabs[i]!;
       final on = i == index;
       return _Round(
-        size: size,
         label: label,
         selected: on,
         fill: on ? cs.onSurface : null,
-        border: on ? null : cs.outline,
         onTap: () => onTap(i),
         child: Icon(on ? active : icon, size: 24, color: on ? cs.surface : cs.onSurface),
       );
@@ -168,16 +165,14 @@ class _NavBar extends StatelessWidget {
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 tab(0),
                 tab(4),
-                tab(1),
                 _Round(
-                  size: size,
                   label: 'Add',
                   fill: blockLime,
                   onTap: onAdd,
                   child: const Icon(Icons.add_rounded, size: 28, color: blockBlack),
                 ),
+                tab(1),
                 tab(2),
-                tab(3),
               ]),
             ),
           ),
@@ -186,15 +181,14 @@ class _NavBar extends StatelessWidget {
   }
 }
 
-/// 56dp circle: filled when active, outlined otherwise.
+/// 48dp circle, filled when active; just the icon otherwise.
 class _Round extends StatelessWidget {
   const _Round(
-      {required this.label, required this.onTap, required this.child, this.fill, this.border, this.selected = false, this.size = 56});
+      {required this.label, required this.onTap, required this.child, this.fill, this.selected = false});
   final String label;
-  final double size;
   final VoidCallback onTap;
   final Widget child;
-  final Color? fill, border;
+  final Color? fill;
   final bool selected;
 
   @override
@@ -210,16 +204,13 @@ class _Round extends StatelessWidget {
               scale: selected ? 1.06 : 1,
               duration: const Duration(milliseconds: 340),
               curve: Curves.easeOutBack,
-              // fill and ring glide between tabs instead of snapping
+              // the fill glides between tabs instead of snapping
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 260),
                 curve: Curves.easeOutCubic,
-                width: size,
-                height: size,
-                decoration: ShapeDecoration(
-                  color: fill ?? Colors.transparent,
-                  shape: CircleBorder(side: BorderSide(color: border ?? Colors.transparent)),
-                ),
+                width: 48,
+                height: 48,
+                decoration: ShapeDecoration(color: fill ?? Colors.transparent, shape: const CircleBorder()),
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(

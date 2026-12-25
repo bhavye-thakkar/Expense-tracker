@@ -521,8 +521,9 @@ class ApiService {
 
   // ---- Gemini (server keeps the API key) ----
   /// messages: [{'role': 'user'|'model', 'text': ...}]; [file] (a photo or PDF) goes with the last one.
-  /// Returns the reply and, when the file is a bill or receipt, what it says was paid, as an expense to check and add.
-  Future<({String reply, Expense? bill})> aiChat(List<Map<String, String>> messages,
+  /// Returns the reply and, when the file is a bill or receipt, what it says was paid, as an expense to check and add,
+  /// with how much went each way in parts when that was more than one ({'Cash': 200, 'UPI': 300}).
+  Future<({String reply, Expense? bill, Map<String, double> parts})> aiChat(List<Map<String, String>> messages,
       {({String mime, Uint8List bytes})? file}) async {
     final r = await http
         .post(Uri.parse('$baseUrl/ai/chat'),
@@ -547,6 +548,10 @@ class ApiService {
               description: e['merchant'] as String,
               paymentMethod: (e['payment_method'] as String?) ?? '',
             ),
+      parts: {
+        for (final MapEntry(:key, :value) in (e?['payments'] as Map<String, dynamic>? ?? const {}).entries)
+          key: (value as num).toDouble()
+      },
     );
   }
 

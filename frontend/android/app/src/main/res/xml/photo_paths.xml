@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one folder the camera app may write to: a bill photo for Ask AI, deleted once it's read. -->
+<paths>
+    <cache-path name="bill" path="bill/" />
+</paths>

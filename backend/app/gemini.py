@@ -100,6 +100,8 @@ FILE_PROMPT = (
     "a statement or anything else. Read it; figures from it are fine to quote. Put your answer to their message in "
     "`reply` as markdown. If they only sent the file, say where it's from, the date, the items with prices and the "
     "total. If the file shows money the user paid, put the total paid in `expense`, else set `expense` to null. "
+    "If it was paid more than one way (part cash, part UPI), as the file shows or the user says, put each way and "
+    "its amount in `payments`; they add up to the total. "
     "Never write out card, account or phone numbers, not even their last digits."
 )
 BILL_CATEGORIES = ["Food", "Transportation", "Shopping", "Entertainment", "Bills", "Health", "Education", "Others"]
@@ -117,12 +119,36 @@ FILE_SCHEMA = {
                 "category": {"type": "STRING", "enum": BILL_CATEGORIES},
                 "date": {"type": "STRING", "nullable": True, "description": "YYYY-MM-DD"},
                 "payment_method": {"type": "STRING", "nullable": True, "enum": PAY_METHODS},
+                "payments": {
+                    "type": "ARRAY",
+                    "nullable": True,
+                    "description": "Only when paid more than one way",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {"method": {"type": "STRING", "enum": PAY_METHODS}, "amount": {"type": "NUMBER"}},
+                        "required": ["method", "amount"],
+                    },
+                },
             },
             "required": ["merchant", "amount", "category"],
         },
     },
     "required": ["reply"],
 }
+
+
+def _ways(payments, total: float) -> dict | None:
+    """{"Cash": 200, "UPI": 300} from Gemini's `payments`; None unless it's two ways or more that add up to total."""
+    ways: dict[str, float] = {}
+    for p in payments if isinstance(payments, list) else []:
+        try:
+            method, amount = p["method"], round(float(p["amount"]), 2)
+        except (TypeError, ValueError, KeyError):
+            return None
+        if method not in PAY_METHODS or not amount > 0:
+            return None
+        ways[method] = round(ways.get(method, 0) + amount, 2)
+    return ways if len(ways) > 1 and abs(sum(ways.values()) - total) < 0.01 else None
 
 
 def _bill(e) -> dict | None:
@@ -142,6 +168,7 @@ def _bill(e) -> dict | None:
         "category": e.get("category") if e.get("category") in BILL_CATEGORIES else "Others",
         "date": date if isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) else None,
         "payment_method": e.get("payment_method") if e.get("payment_method") in PAY_METHODS else None,
+        "payments": _ways(e.get("payments"), amount),
     }
 
 

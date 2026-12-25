@@ -1,6 +1,4 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart' show ValueNotifier, kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, ValueNotifier, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 
 class SmsMessage {
@@ -23,7 +21,10 @@ class SmsService {
         if (call.method == 'smsReceived') received.value++;
       });
 
-  static bool get _supported => !kIsWeb && Platform.isAndroid;
+  /// Tells SmsJob.kt that the import it started, with the app closed, is over.
+  static Future<void> importDone() => _channel.invokeMethod('importDone');
+
+  static bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android; // (tests can set it)
 
   static Future<bool> hasPermission() async =>
       _supported && (await _channel.invokeMethod<bool>('hasPermission') ?? false);

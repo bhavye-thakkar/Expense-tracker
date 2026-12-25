@@ -1,6 +1,9 @@
+import 'dart:ui' show DartPluginRegistrant;
+
 import 'package:flutter/material.dart';
 import 'screens/app_shell.dart';
 import 'screens/login_screen.dart';
+import 'screens/sms_import_screen.dart' show autoImportSms;
 import 'services/api_service.dart';
 import 'services/budgets.dart';
 import 'services/home_widgets.dart';
@@ -22,6 +25,13 @@ void main() async {
     WidgetsBinding.instance.addTimingsCallback((timings) => debugPrint('frames: ${timings.map((t) => ''
         '${t.buildDuration.inMicroseconds ~/ 100}/${t.rasterDuration.inMicroseconds ~/ 100}').join(' ')}'));
   }
+  await _load();
+  SmsService.listen();
+  HomeWidgets.watchPayments();
+  runApp(const MyApp());
+}
+
+Future<void> _load() async {
   await Prefs.load();
   await RegularPayments.load();
   await Tags.load();
@@ -29,9 +39,28 @@ void main() async {
   await Budgets.load();
   await ApiService().init();
   await Notify.init(); // after the lists load: it plans their reminders
-  SmsService.listen();
-  HomeWidgets.watchPayments();
-  runApp(const MyApp());
+}
+
+/// A bank SMS came with the app closed: SmsJob.kt runs this without a screen. Adds its payment as the open app would,
+/// with the notification about it, and brings today's totals up to date.
+@pragma('vm:entry-point')
+Future<void> smsBackground() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    await _load();
+    if (ApiService().isAuthenticated && (await autoImportSms()).isNotEmpty) {
+      final now = DateTime.now(), expenses = await ApiService().getExpenses();
+      await HomeWidgets.spend(expenses, now);
+      await Budgets.check(expenses, now);
+      Notify.expenses.value = expenses;
+      await Notify.plan();
+    }
+  } catch (e) {
+    debugPrint('background import: $e'); // the SMS stays pending for the next open
+  } finally {
+    await SmsService.importDone();
+  }
 }
 
 class MyApp extends StatefulWidget {

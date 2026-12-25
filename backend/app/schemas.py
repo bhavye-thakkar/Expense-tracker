@@ -207,6 +207,7 @@ class BillExpense(BaseModel):
     category: str
     date: Optional[str] = None  # YYYY-MM-DD, when the bill shows one
     payment_method: Optional[str] = None
+    payments: Optional[dict[str, float]] = None  # {"Cash": 200, "UPI": 300} when paid more than one way
 
 
 class FuelPrices(BaseModel):

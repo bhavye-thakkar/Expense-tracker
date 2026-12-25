@@ -98,3 +98,54 @@ void showExpenseSheet(BuildContext context, Expense e, {VoidCallback? onDelete})
     ),
   );
 }
+
+/// "Already there?" for the payment being added, [adding] ("₹300 by UPI"): [found] are the ones with its amount on
+/// its day, each with where and how it was paid, to tell them apart long after. Answers which one it is, or
+/// (same: null) for a new payment; null = closed without an answer.
+Future<({Expense? same})?> askSameOne(BuildContext context, List<Expense> found, String adding) {
+  final cs = Theme.of(context).colorScheme, one = found.length == 1;
+  return showDialog<({Expense? same})>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      scrollable: true,
+      icon: const Icon(Icons.warning_amber_rounded),
+      title: Text(one ? 'Already there?' : 'You have ${found.length} like this'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(one ? 'Is this the $adding you are adding?' : 'Which one is the $adding you are adding?'),
+        for (final e in found)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16), side: BorderSide(color: cs.outline)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: Icon(iconFor(e.category)),
+                title: Text(e.description.isEmpty ? e.category : e.description.replaceFirst(regularMark, ''),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                subtitle: Text([
+                  '${money(e.amount)} by ${e.paymentMethod}',
+                  // a day picked by hand has no time
+                  '${friendlyDate(e.date)}${e.date.hour + e.date.minute == 0 ? '' : DateFormat(', h:mm a').format(e.date)}',
+                  if (e.description.isNotEmpty) e.category,
+                ].join(' · ')),
+                trailing: one ? null : const Icon(Icons.chevron_right_rounded),
+                onTap: one ? null : () => Navigator.pop(ctx, (same: e)),
+              ),
+            ),
+          ),
+      ]),
+      actions: one
+          ? [
+              TextButton(onPressed: () => Navigator.pop(ctx, (same: null)), child: const Text('No, add it too')),
+              ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, (same: found.first)), child: const Text('Yes, same one')),
+            ]
+          : [
+              OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, (same: null)), child: const Text('None, add a new one')),
+            ],
+    ),
+  );
+}

@@ -1,6 +1,4 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -11,8 +9,9 @@ import '../theme.dart';
 import '../utils/prefs.dart';
 import 'motion.dart';
 
-/// One chat line. [file]: the name of a photo / PDF sent with it. [bill]: what a bill in it says was paid.
-typedef _Msg = ({String role, String text, String? file, Expense? bill});
+/// One chat line. [file]: the name of a photo / PDF sent with it. [bill]: what a bill in it says was paid, and
+/// [parts] how much each way, if more than one.
+typedef _Msg = ({String role, String text, String? file, Expense? bill, Map<String, double> parts});
 
 /// Photo and PDF types Gemini (and the server) take.
 const _fileTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'application/pdf'];
@@ -36,7 +35,8 @@ class _AIChatWidgetState extends State<AIChatWidget> {
   ({String name, String mime, Uint8List bytes})? _file; // attached, goes with the next message
 
   static const _native = MethodChannel('spendscape/native');
-  static final _canAttach = !kIsWeb && Platform.isAndroid; // the picker is in MainActivity.kt
+  static bool get _canAttach =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android; // the picker and camera are in MainActivity.kt
 
   static const _starters = [
     (Icons.pie_chart_outline_rounded, blockIndigo, 'Where did my money go this month?'),
@@ -54,16 +54,22 @@ class _AIChatWidgetState extends State<AIChatWidget> {
 
   void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Future<void> _pickFile() async {
+  /// Attaches a file ('pickFile') or a photo taken now ('takePhoto', deleted from the phone once it's read).
+  Future<void> _attach(String how) async {
     HapticFeedback.selectionClick();
     try {
-      final f = await _native.invokeMapMethod<String, dynamic>('pickFile');
+      final f = await _native.invokeMapMethod<String, dynamic>(how);
       if (f == null || !mounted) return;
       final mime = f['mime'] as String;
       if (!_fileTypes.contains(mime)) return _say('Send a photo (JPG, PNG, WebP, HEIC) or a PDF');
       setState(() => _file = (name: f['name'] as String, mime: mime, bytes: f['bytes'] as Uint8List));
     } on PlatformException catch (e) {
-      if (mounted) _say(e.code == 'TOO_BIG' ? 'That file is over 10 MB' : 'Could not open that file');
+      if (!mounted) return;
+      _say(switch (e.code) {
+        'TOO_BIG' => 'That file is over 10 MB',
+        'NO_CAMERA' => 'No camera app found on this phone',
+        _ => how == 'takePhoto' ? 'Could not read that photo. Try again' : 'Could not open that file',
+      });
     }
   }
 
@@ -75,7 +81,7 @@ class _AIChatWidgetState extends State<AIChatWidget> {
     HapticFeedback.lightImpact();
     _input.clear();
     setState(() {
-      _messages.add((role: 'user', text: text, file: file?.name, bill: null));
+      _messages.add((role: 'user', text: text, file: file?.name, bill: null, parts: const {}));
       _file = null;
       _isTyping = true;
     });
@@ -87,7 +93,7 @@ class _AIChatWidgetState extends State<AIChatWidget> {
       final r = await _api.aiChat([
         for (final m in recent) {'role': m.role, 'text': m.text}
       ], file: file == null ? null : (mime: file.mime, bytes: file.bytes));
-      if (mounted) setState(() => _messages.add((role: 'model', text: r.reply, file: null, bill: r.bill)));
+      if (mounted) setState(() => _messages.add((role: 'model', text: r.reply, file: null, bill: r.bill, parts: r.parts)));
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '');
       if (mounted) {
@@ -101,6 +107,7 @@ class _AIChatWidgetState extends State<AIChatWidget> {
                 : 'Could not reach Gemini ($msg). Try again.',
             file: null,
             bill: null,
+            parts: const {},
           ));
         });
       }
@@ -220,9 +227,15 @@ class _AIChatWidgetState extends State<AIChatWidget> {
         padding: const EdgeInsets.only(bottom: 12),
         child: OutlinedButton.icon(
           onPressed: () => Navigator.push(
-              context, MaterialPageRoute(builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, draft: bill))),
+              context,
+              MaterialPageRoute(
+                  builder: (_) => AddExpenseScreen(onExpenseAdded: () {}, draft: bill, parts: m.parts))),
           icon: const Icon(Icons.add_rounded),
-          label: Text('Add ${money(bill.amount)} · ${bill.description}', overflow: TextOverflow.ellipsis),
+          label: Text(
+              m.parts.length > 1
+                  ? 'Add ${[for (final p in m.parts.entries) '${money(p.value)} ${p.key}'].join(' + ')}'
+                  : 'Add ${money(bill.amount)} · ${bill.description}',
+              overflow: TextOverflow.ellipsis),
         ),
       ),
     ]);
@@ -253,11 +266,13 @@ class _AIChatWidgetState extends State<AIChatWidget> {
                   deleteButtonTooltipMessage: 'Remove file',
                 ),
               ),
+            if (_file != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Paid part in cash? Say how much, like “${money(200, decimals: 0)} was cash”.',
+                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+              ),
             Row(children: [
-              if (_canAttach) ...[
-                RoundButton(icon: Icons.attach_file_rounded, label: 'Attach a bill, photo or PDF', onTap: _pickFile),
-                const SizedBox(width: 8),
-              ],
               Expanded(
                 child: TextField(
                   controller: _input,
@@ -266,7 +281,22 @@ class _AIChatWidgetState extends State<AIChatWidget> {
                   textInputAction: TextInputAction.send,
                   onSubmitted: _send,
                   decoration: InputDecoration(
-                    hintText: _file != null ? 'Ask about it, or just send' : 'Ask about your money',
+                    hintText: _file != null ? 'Or just send' : 'Ask anything',
+                    suffixIcon: !_canAttach
+                        ? null
+                        : Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              IconButton(
+                                  tooltip: 'Attach a bill, photo or PDF',
+                                  icon: const Icon(Icons.attach_file_rounded),
+                                  onPressed: () => _attach('pickFile')),
+                              IconButton(
+                                  tooltip: 'Take a photo of a bill',
+                                  icon: const Icon(Icons.photo_camera_outlined),
+                                  onPressed: () => _attach('takePhoto')),
+                            ]),
+                          ),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
                     enabledBorder:
                         OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
@@ -336,7 +366,7 @@ class AiChatPage extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child: PageTitle('Ask AI', under: 'About your expenses, or a bill you attach. By Gemini'),
+              child: PageTitle('Ask AI', under: 'About your expenses, or a photo of a bill. By Gemini'),
             ),
             Expanded(child: AIChatWidget()),
           ]),

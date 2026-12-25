@@ -3,6 +3,9 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../theme.dart';
 
+/// One daily notification: on or off, and when, in minutes after midnight.
+typedef Daily = ({bool on, int at});
+
 /// App-wide settings the profile page changes; screens listen to the notifiers.
 class Prefs {
   static final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
@@ -13,8 +16,9 @@ class Prefs {
   static const cities = ['Ahmedabad', 'Surat', 'Vadodara', 'Rajkot', 'Mumbai', 'Pune', 'Delhi', 'Bengaluru',
       'Hyderabad', 'Chennai', 'Kolkata', 'Jaipur', 'Lucknow', 'Chandigarh', 'Indore', 'Bhopal'];
 
-  /// "Spent any cash today?", once a day.
-  static final cashCheck = ValueNotifier<bool>(true);
+  /// The daily notifications: "Paid anything in cash?" twice, then the end of the day.
+  static final daily = ValueNotifier<List<Daily>>(
+      const [(on: true, at: 14 * 60), (on: true, at: 19 * 60), (on: true, at: 21 * 60 + 30)]);
   static Set<String> _importedSms = {};
 
   /// SMS payments from this day on are imported; null until the user picks a day.
@@ -34,7 +38,16 @@ class Prefs {
     Board._load(_p);
     currency.value = _p.getString('currency') ?? '₹';
     city.value = _p.getString('city') ?? city.value;
-    cashCheck.value = _p.getBool('cash_check') ?? true;
+    final times = _p.getStringList('daily');
+    // 'cash_check' was the one switch before each had its own: off stays off
+    final cash = _p.getBool('cash_check') ?? true;
+    daily.value = [
+      for (final (i, d) in daily.value.indexed)
+        if (times?.elementAtOrNull(i)?.split(':') case [final on, final at])
+          (on: on == '1', at: int.tryParse(at) ?? d.at)
+        else
+          (on: d.on && (i == 2 || cash), at: d.at)
+    ];
     _importedSms = (_p.getStringList('imported_sms') ?? []).toSet();
     smsSince = DateTime.tryParse(_p.getString('sms_since') ?? '');
   }
@@ -54,9 +67,9 @@ class Prefs {
     await _p.setString('city', c);
   }
 
-  static Future<void> setCashCheck(bool on) async {
-    cashCheck.value = on;
-    await _p.setBool('cash_check', on);
+  static Future<void> setDaily(int i, Daily d) async {
+    daily.value = [...daily.value]..[i] = d;
+    await _p.setStringList('daily', [for (final d in daily.value) '${d.on ? 1 : 0}:${d.at}']);
   }
 
   static Future<void> setSmsSince(DateTime d) async {
@@ -65,6 +78,12 @@ class Prefs {
   }
 
   static bool isImported(String smsId) => _importedSms.contains(smsId);
+
+  /// Reads the marks again: an import that ran with the app closed has its own copy of them.
+  static Future<void> reloadImported() async {
+    await _p.reload();
+    _importedSms = (_p.getStringList('imported_sms') ?? []).toSet();
+  }
 
   // ponytail: grows by one id per imported SMS; trim to the newest N if it ever matters.
   static Future<void> markImported(Iterable<String> ids) async {

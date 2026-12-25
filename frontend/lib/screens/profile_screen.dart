@@ -5,6 +5,7 @@ import '../models/expense.dart';
 import '../services/api_service.dart';
 import '../services/budgets.dart';
 import '../services/lends.dart';
+import '../services/notify.dart';
 import '../services/regular_payments.dart';
 import '../services/tags.dart';
 import '../theme.dart';
@@ -27,12 +28,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _api = ApiService();
   List<Expense> _expenses = [];
   int _groups = 0;
+  bool _blocked = false; // this phone needs a switch before a closed app can notify
 
   @override
   void initState() {
     super.initState();
     ApiService.changes.addListener(_load);
     Prefs.currency.addListener(_rebuild);
+    Notify.phoneBlocksClosedApps().then((b) {
+      if (b && mounted) setState(() => _blocked = true);
+    });
     _load();
   }
 
@@ -44,6 +49,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _rebuild() => setState(() {});
+
+  /// A new time for daily notification [i]; picking one turns it on.
+  Future<void> _pickTime(int i, Daily d) async {
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: d.at ~/ 60, minute: d.at % 60));
+    if (t != null) await Prefs.setDaily(i, (on: true, at: t.hour * 60 + t.minute));
+  }
 
   Future<void> _load() async {
     try {
@@ -506,26 +517,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
               gap,
               Block(
                 color: blockAmber,
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: Prefs.cashCheck,
-                  builder: (_, on, __) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                child: ValueListenableBuilder<List<Daily>>(
+                  valueListenable: Prefs.daily,
+                  builder: (_, daily, __) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       const IconRing(Icons.notifications_none_rounded),
                       const SizedBox(width: 12),
-                      Expanded(child: title('Daily cash check')),
+                      Expanded(child: title('Daily notifications')),
                     ]),
                     const SizedBox(height: 4),
-                    const Text('Asks once a day, at a random time in the evening, if you spent any cash. '
-                        'Tap it to add what you spent.', style: TextStyle(fontSize: 13)),
-                    const SizedBox(height: 16),
-                    Pills(
-                      items: const ['On', 'Off'],
-                      value: on ? 0 : 1,
-                      onChanged: (i) {
-                        HapticFeedback.selectionClick();
-                        Prefs.setCashCheck(i == 0);
-                      },
-                    ),
+                    const Text('Tap a time to change it. Payments added from your SMS are told to you right away.',
+                        style: TextStyle(fontSize: 13)),
+                    const SizedBox(height: 8),
+                    for (final (i, d) in daily.indexed)
+                      Row(children: [
+                        Expanded(
+                          child: Text(const ['Paid in cash?', 'Paid in cash? (2nd)', 'End of the day'][i],
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                        ),
+                        TextButton(
+                          onPressed: () => _pickTime(i, d),
+                          child: Text(TimeOfDay(hour: d.at ~/ 60, minute: d.at % 60).format(context),
+                              style: TextStyle(
+                                  color: DefaultTextStyle.of(context).style.color,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                        Switch(
+                          value: d.on,
+                          onChanged: (on) {
+                            HapticFeedback.selectionClick();
+                            Prefs.setDaily(i, (on: on, at: d.at));
+                          },
+                        ),
+                      ]),
+                    if (_blocked) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                          'Not getting them? This phone stops closed apps from notifying. Switch Spendscape on in its '
+                          'App Launch list.',
+                          style: TextStyle(fontSize: 13)),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: Notify.openAutoStart,
+                        icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                        label: const Text('Open App Launch'),
+                      ),
+                    ],
                   ]),
                 ),
               ),

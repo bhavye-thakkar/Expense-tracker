@@ -2,11 +2,12 @@
     <!-- Release APK talks to the FastAPI backend over plain http on the LAN. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.READ_SMS"/>
-    <!-- To hear a bank SMS the moment it lands (while the app runs) and add that payment at once. -->
+    <!-- To hear a bank SMS the moment it lands, app open or closed, and add that payment at once. -->
     <uses-permission android:name="android.permission.RECEIVE_SMS"/>
-    <!-- Reminders: a bill due tomorrow, money lent to take back. Scheduled inexact, so no exact-alarm permission. -->
+    <!-- Reminders: a bill due tomorrow, money lent to take back, the daily ones at the time picked in Profile. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <application
         android:label="${appName}"
         android:usesCleartextTraffic="true"
@@ -53,6 +54,18 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_fuel_info" />
         </receiver>
+        <!-- A bank SMS with the app closed (SmsJob.kt). Only the system holds BROADCAST_SMS, so only it can call this. -->
+        <receiver android:name=".SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".SmsJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Lets the camera app write the bill photo Ask AI asked for, and nothing else. -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.photos"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
+        </provider>
         <!-- flutter_local_notifications: fires scheduled reminders, and puts them back after a reboot. -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -81,6 +94,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- The "App Launch" list of Infinix, Tecno and itel phones (MainActivity's hasAutoStart). -->
+        <intent>
+            <action android:name="com.cyin.himgr.applicationmanager.view.activities.AUTO_START_ACTIVITY"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

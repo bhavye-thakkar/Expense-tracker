@@ -563,6 +563,27 @@ def test_chat_bill_odd_fields_are_cleaned(captured):
     assert r.json()["expense"] == {"merchant": "Bill", "amount": 99.0, "category": "Others"}
 
 
+@pytest.mark.parametrize("payments,expected", [
+    ([{"method": "Cash", "amount": 200}, {"method": "UPI", "amount": "300"}], {"Cash": 200.0, "UPI": 300.0}),
+    ([{"method": "UPI", "amount": 100}, {"method": "Cash", "amount": 200}, {"method": "UPI", "amount": 200}],
+     {"UPI": 300.0, "Cash": 200.0}),                                                   # two UPI payments
+    ([{"method": "UPI", "amount": 500}], None),                                        # one way: not a split
+    ([{"method": "Cash", "amount": 200}, {"method": "UPI", "amount": 200}], None),     # doesn't add up
+    ([{"method": "Cash", "amount": 200}, {"method": "Paytm", "amount": 300}], None),   # not one of the app's ways
+    ([{"method": "Cash"}, "UPI"], None),
+    ("Cash and UPI", None),
+])
+def test_chat_bill_paid_more_than_one_way(captured, payments, expected):
+    headers, _ = new_user()
+    captured["response"] = _gemini_json({"reply": "ok", "expense": {
+        "merchant": "DMart", "amount": 500, "category": "Food", "payments": payments}})
+    r = client.post("/ai/chat", headers=headers, json={
+        "messages": [{"role": "user", "text": "200 was cash"}],
+        "attachment": {"mime_type": "image/png", "data": "eA=="}})
+    assert r.status_code == 200, r.text
+    assert r.json()["expense"].get("payments") == expected
+
+
 def test_chat_attachment_validation():
     headers, _ = new_user()
     msgs = [{"role": "user", "text": "x"}]

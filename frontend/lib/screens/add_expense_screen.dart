@@ -32,12 +32,18 @@ String? splitProblem(double total, Map<String, String> parts) {
   return left > 0 ? '${money(left)} still to put on a way' : '${money(-left)} more than the amount';
 }
 
+/// 200.0 -> "200", 57.5 -> "57.5": an amount as it's typed.
+String _plain(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+
 class AddExpenseScreen extends StatefulWidget {
   final Function() onExpenseAdded;
 
   /// Filled in ahead, e.g. from a bill the AI read; the user checks it and saves.
   /// A saved expense (one with an id) is edited instead.
   final Expense? draft;
+
+  /// How much of [draft] was paid each way ({'Cash': 200, 'UPI': 300}), when the bill or the user said so.
+  final Map<String, double> parts;
 
   /// A regular payment to edit: its amount, note, category, how it's paid and how often.
   final RegularPayment? regular;
@@ -52,6 +58,7 @@ class AddExpenseScreen extends StatefulWidget {
     Key? key,
     required this.onExpenseAdded,
     this.draft,
+    this.parts = const {},
     this.regular,
     this.schedule = false,
     this.paidBy,
@@ -88,8 +95,17 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   late final _parts = {for (final m in ['Cash', 'UPI', ..._otherMethods]) m: TextEditingController()};
   Map<String, String> get _partTexts => {for (final MapEntry(:key, :value) in _parts.entries) key: value.text};
 
+  Expense? _online; // the saved payment picked as the bill's online part: it isn't added, nor asked about, again
+
+  final _saved = <(String, double)>{}; // ways saved before another one failed: Save again skips them
+
   // Loaded while the form is filled in, for the "already there?" check on save.
-  late final Future<List<Expense>> _existing = _apiService.getExpenses().catchError((_) => <Expense>[]);
+  late Future<List<Expense>> _existing = _loadExisting();
+  int _existingAt = 0; // ApiService.changes when it was loaded
+  Future<List<Expense>> _loadExisting() {
+    _existingAt = ApiService.changes.value;
+    return _apiService.getExpenses().catchError((_) => <Expense>[]);
+  }
 
   @override
   void initState() {
@@ -106,18 +122,22 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       // an edit keeps a category or payment method the pills don't have (one from an SMS import)
       if (_editing && !_categories.contains(d.category)) _categories.add(d.category);
       if (_editing && !['Cash', 'UPI', ..._otherMethods].contains(d.paymentMethod)) _otherMethods.add(d.paymentMethod);
-      _amountController.text = d.amount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+      _amountController.text = _plain(d.amount);
       _descriptionController.text = d.description.replaceFirst(regularMark, '');
       _selectedCategory = _categories.contains(d.category) ? d.category : 'Other';
       if (['Cash', 'UPI', ..._otherMethods].contains(d.paymentMethod)) _selectedPaymentMethod = d.paymentMethod;
       _selectedDate = d.date;
       _tags.addAll(d.tags);
+      _split = widget.parts.length > 1;
+      for (final MapEntry(key: way, value: a) in widget.parts.entries) {
+        _parts[way]?.text = _plain(a);
+      }
     }
     final r = widget.regular;
     if (r != null) {
       if (!_categories.contains(r.category)) _categories.add(r.category);
       if (!['Cash', 'UPI', ..._otherMethods].contains(r.paymentMethod)) _otherMethods.add(r.paymentMethod);
-      _amountController.text = r.amount.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+      _amountController.text = _plain(r.amount);
       _descriptionController.text = r.name == r.category ? '' : r.name;
       _selectedCategory = r.category;
       _selectedPaymentMethod = r.paymentMethod;
@@ -136,6 +156,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   }
 
   bool get _editing => widget.draft?.id != null;
+  bool get _bill => widget.draft != null && !_editing;
   bool get _editingRegular => widget.regular != null;
 
   bool get _later => DateUtils.dateOnly(_selectedDate).isAfter(DateUtils.dateOnly(DateTime.now()));
@@ -160,24 +181,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     final (unit, n) = _every;
     return 'every ${n == 1 ? unit : '$n ${unit}s'}';
   }
-
-  /// "Already there?" for an expense with the same amount on the same day. True = add it anyway.
-  Future<bool> _addAnyway(Expense dup) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.warning_amber_rounded),
-          title: const Text('Already there?'),
-          content: Text('${friendlyDate(dup.date)}: ${money(dup.amount)}'
-              '${dup.description.isEmpty ? ' · ${dup.category}' : ' · ${dup.description}'} (${dup.paymentMethod})'
-              '\n\nAdd it again?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Don't add")),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add anyway')),
-          ],
-        ),
-      ) ??
-      false;
 
   Future<void> _selectDate(BuildContext context) async {
     FocusManager.instance.primaryFocus?.unfocus(); // else the keyboard pops back up when the picker closes
@@ -248,22 +251,42 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
         final repeats = _repeat != repeatChoices.first, later = _later;
         final times = repeats ? int.tryParse(_timesController.text.trim()) : 1;
-        final payments = _split ? splitPayments(_partTexts) : [(_selectedPaymentMethod!, amount)];
+        final payments = [
+          for (final p in _split ? splitPayments(_partTexts) : [(_selectedPaymentMethod!, amount)])
+            if (!_saved.contains(p)) p
+        ];
+        final kept = <(String, double)>{}; // already there: left as it is, only the others are added
         if (!later) {
-          for (final (_, a) in payments) {
-            final dup = findDuplicate(await _existing, a, _selectedDate);
-            if (dup == null) continue;
-            if (!await _addAnyway(dup)) return;
-            break; // asked once is enough
+          if (_existingAt != ApiService.changes.value) _existing = _loadExisting(); // say an SMS came in meanwhile
+          final left = [...await _existing];
+          for (final p in payments) {
+            final (method, a) = p;
+            final online = left.where((e) => e.id == _online?.id).firstOrNull;
+            if (online != null && method != 'Cash' && (online.amount - a).abs() < .005) {
+              kept.add(p);
+              left.remove(online);
+              continue;
+            }
+            // half cash, half online: the cash half is not the online payment of the same amount
+            final found = findDuplicates(
+                left.where((e) => !_split || (e.paymentMethod == 'Cash') == (method == 'Cash')), a, _selectedDate);
+            if (found.isEmpty) continue;
+            if (!mounted) return;
+            final answer = await askSameOne(context, found, '${money(a)} by $method');
+            if (answer == null) return;
+            if (answer.same == null) continue;
+            kept.add(p);
+            left.remove(answer.same); // it stands in for one way only
           }
         }
 
         final day = DateUtils.dateOnly(_selectedDate);
-        // ponytail: one request per way; if the second fails the first is saved, and a retry's "Already there?"
-        // catches it. Save them in one request if that ever bites.
-        for (final (i, (method, a)) in payments.indexed) {
+        // ponytail: one request per way; if the second fails the first is in _saved, so a retry adds only the rest.
+        // Leaving the form instead keeps the first. Save them in one request if that ever bites.
+        for (final (i, p) in payments.indexed) {
+          final (method, a) = p;
           Expense? first;
-          if (!later) {
+          if (!later && !kept.contains(p)) {
             first = await _apiService.createExpense(Expense(
               date: _selectedDate,
               category: _selectedCategory!,
@@ -287,11 +310,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               times: times,
               amount: a,
               start: day,
-              done: later ? 0 : 1, // added today, this one counts as the first
+              done: later ? 0 : 1, // added today (or already there), this one counts as the first
               added: [if (first?.id != null) first!.id!],
               tags: _tags.toList(),
             ));
           }
+          _saved.add(p);
         }
         widget.onExpenseAdded();
 
@@ -301,9 +325,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
               content: Text(!repeats
                   ? (later
                       ? '📅 Scheduled for $on. You get a reminder before it'
-                      : payments.length > 1
-                          ? 'Added as ${payments.length} payments'
-                          : 'Expense added')
+                      : kept.length == payments.length
+                          ? 'It was already there, so nothing was added'
+                          : kept.isNotEmpty
+                              ? 'Added ${money(amount - kept.fold(0.0, (s, p) => s + p.$2))}. The rest was already there'
+                              : payments.length > 1
+                                  ? 'Added as ${payments.length} payments'
+                                  : 'Expense added')
                   : later
                       ? '🔁 Starts $on, then adds itself $_howOften'
                       : '🔁 Saved. It adds itself $_howOften now')));
@@ -381,7 +409,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                   TextFormField(
                     controller: _amountController,
                     autofocus: true,
-                    onChanged: (_) => _split ? setState(() {}) : null, // "left to put on a way" follows it
+                    // "left to put on a way" and the bill's online part follow it
+                    onChanged: (_) => _split || _bill ? setState(() {}) : null,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, letterSpacing: -1.2, color: blockBlack),
                     cursorColor: blockBlack,
@@ -408,6 +437,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 ]),
               ),
               const SizedBox(height: 24),
+              if (_bill && !_split) _paidOnline(),
               if (_split) _splitWays() else _paidWith(),
               if (!_editing && !_editingRegular) // a regular payment is paid one way
                 Align(
@@ -650,7 +680,12 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                 Icon(icon, size: 18, color: on ? cs.surface : cs.onSurface),
                 const SizedBox(width: 6),
               ],
-              Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? cs.surface : cs.onSurface)),
+              Flexible(
+                child: Text(text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? cs.surface : cs.onSurface)),
+              ),
             ]),
           ),
         ),
@@ -667,6 +702,51 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       if (_split && _selectedPaymentMethod != null && _parts.values.every((c) => c.text.trim().isEmpty)) {
         _parts[_selectedPaymentMethod]?.text = _amountController.text.trim();
       }
+    });
+  }
+
+  /// A bill shows only its total, but the online part of it is often here already, from the bank's SMS: offers that
+  /// day's smaller online payments. Picking one splits the bill into it and the rest in cash.
+  Widget _paidOnline() => FutureBuilder<List<Expense>>(
+        future: _existing,
+        builder: (context, saved) {
+          final total = double.tryParse(_amountController.text) ?? 0, all = saved.data ?? const <Expense>[];
+          final online = [
+            for (final e in all)
+              if (e.paymentMethod != 'Cash' && e.amount < total - .005 && DateUtils.isSameDay(e.date, _selectedDate)) e
+          ];
+          // the whole amount is there: that's asked about on Save
+          if (online.isEmpty || findDuplicate(all, total, _selectedDate) != null) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Was part of it paid online?',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -.3)),
+              const SizedBox(height: 4),
+              Text('These are already added for that day. Tap the one from this bill and the rest goes in as cash.',
+                  style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final e in online)
+                  _pill('${money(e.amount)} ${e.paymentMethod} · ${e.description.isEmpty ? e.category : e.description}',
+                      false, () => _restInCash(e, total), icon: iconFor(e.category)),
+              ]),
+            ]),
+          );
+        },
+      );
+
+  void _restInCash(Expense e, double total) {
+    HapticFeedback.selectionClick();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _split = true;
+      _online = e;
+      for (final c in _parts.values) {
+        c.clear();
+      }
+      (_parts[e.paymentMethod] ?? _parts['Other']!).text = _plain(e.amount);
+      _parts['Cash']!.text = _plain(total - e.amount);
     });
   }
 
